@@ -249,11 +249,12 @@ def run_live(manifest, report, config):
             report['input_counts'] = {'events': 5, 'evidence': 1}
             report['prefix_seq'] = 5
             events_before = gateway_events_bytes(endpoint['port'], endpoint['token'])
-            task = "[...document.querySelectorAll('main.connection-home > button')].find(x => x.textContent.includes('真实语义验收'))"
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({task})'), fixture.job.process, 45)
-            desktop.wait_for(lambda: page.evaluate(f'({task})?.textContent.includes("已完成 · 5")'), fixture.job.process, 30)
-            task_before = page.evaluate(f'({task})?.textContent')
-            desktop.click(page, task)
+            home_task = "[...document.querySelectorAll('main.connection-home > button')].find(x => x.textContent.includes('真实语义验收'))"
+            desktop.wait_for(lambda: page.evaluate(f'Boolean({home_task})'), fixture.job.process, 45)
+            desktop.click(page, home_task)
+            workbench_task = "[...document.querySelectorAll('aside.task-list button.task')].find(x => x.textContent.includes('真实语义验收'))"
+            desktop.wait_for(lambda: page.evaluate(f'({workbench_task})?.textContent.includes("已完成 · 5")'), fixture.job.process, 30)
+            task_before = page.evaluate(f'({workbench_task})?.textContent')
             desktop.wait_for(lambda: len(desktop.graph(page)['edges']) == 3, fixture.job.process, 30)
             desktop.click(page, "document.querySelector('[data-node-id=api]')")
             desktop.click(page, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
@@ -283,7 +284,7 @@ def run_live(manifest, report, config):
             report['prompt_version'] = PROMPT_VERSION
             started = time.monotonic()
             desktop.click(page, f"[...{drawer}.querySelectorAll('button')].find(x => x.textContent.trim() === '发送并生成')")
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("AI 解读 · ")) || Boolean({drawer}?.innerText.match(/服务未授权|服务请求受限|请求超时|无法连接 AI 服务|服务返回格式不兼容|解读引用无效|当前范围没有足够的原话证据/))'),
+            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("AI 解读 · ")) || Boolean({drawer}?.querySelector("[role=alert]"))'),
                              fixture.job.process, 45)
             text = page.evaluate(f'{drawer}.innerText')
             categories = {
@@ -305,7 +306,7 @@ def run_live(manifest, report, config):
                 report['checks']['facts_unchanged'] = 'passed' if events_after == events_before else 'failed'
             except Exception:
                 report['checks']['facts_unchanged'] = 'failed'
-            task_after = page.evaluate(f'({task})?.textContent')
+            task_after = page.evaluate(f'({workbench_task})?.textContent')
             report['checks']['task_state_unchanged'] = 'passed' if task_after == task_before else 'failed'
             if 'AI 解读 · ' in text:
                 report['result_category'] = 'passed'
@@ -384,7 +385,7 @@ def main(argv=None, live_runner=None):
         write_report(report_dir, base_report(manifest, 'blocked_missing_credentials', limitations + ['credential state: ' + reason]))
         print('semantic_live=blocked_missing_credentials')
         return 2
-    report = base_report(manifest, 'blocked_missing_dependency', limitations + ['live desktop chain did not run'])
+    report = base_report(manifest, 'blocked_missing_dependency', limitations)
     runner = live_runner or run_live
     try:
         report = runner(manifest, report, config)

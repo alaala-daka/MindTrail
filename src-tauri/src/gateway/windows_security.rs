@@ -6,6 +6,9 @@ use windows_sys::Win32::{
 };
 
 struct Token(HANDLE);
+#[path = "state_migration.rs"]
+pub(crate) mod state_migration;
+
 impl Drop for Token {
     fn drop(&mut self) { unsafe { CloseHandle(self.0); } }
 }
@@ -54,6 +57,10 @@ mod tests {
 /// the handle open and ensure it refers to the intended directory.
 pub(super) fn validate_directory_dacl(handle: HANDLE) -> io::Result<()> { validate_directory_dacl_snapshot(handle, false) }
 fn validate_directory_dacl_snapshot(handle: HANDLE, require_inheritance: bool) -> io::Result<()> {
+    validate_directory_dacl_for_import(handle, require_inheritance, None)
+}
+
+fn validate_directory_dacl_for_import(handle: HANDLE, require_inheritance: bool, readonly_sid: Option<&[u32]>) -> io::Result<()> {
     use windows_sys::Win32::{Foundation::LocalFree, Security::{
         Authorization::{GetSecurityInfo, SE_FILE_OBJECT}, CreateWellKnownSid, EqualSid,
         GetAce, GetSecurityDescriptorControl, IsValidAcl, ACE_HEADER, ACCESS_ALLOWED_ACE,
@@ -98,7 +105,13 @@ fn validate_directory_dacl_snapshot(handle: HANDLE, require_inheritance: bool) -
                     if sid_bytes < 8 || 8 + (*((sid as *const u8).add(1)) as usize) * 4 > sid_bytes || IsValidSid(sid) == 0 {
                         return Err(invalid("directory DACL contains an invalid SID"));
                     }
-                    if header.AceType == 0 && EqualSid(sid, user.as_ptr() as *mut _) == 0 && EqualSid(sid, system.as_mut_ptr().cast()) == 0 {
+                    if header.AceType == 0 && EqualSid(sid, user.as_ptr() as *mut _) == 0 && EqualSid(sid, system.as_mut_ptr().cast()) == 0
+                        && !readonly_sid.is_some_and(|allowed| {
+                            use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_READ, FILE_GENERIC_EXECUTE};
+                            let mask = (*ace.cast::<ACCESS_ALLOWED_ACE>()).Mask;
+                            EqualSid(sid, allowed.as_ptr() as *mut _) != 0
+                                && file_access_expand(mask) & !(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE) == 0
+                        }) {
                         return Err(invalid("directory DACL grants access to an unexpected principal"));
                     }
                 }
@@ -886,6 +899,19 @@ fn same_parent_path(actual: &[u16], expected: &[u16]) -> bool {
 /// The caller must keep the verified ancestor chain and parent alive and supply
 /// its exact GUID path. This helper does not establish the parent trust itself.
 fn create_private_leaf(chain: &DirectoryChain, name: &std::ffi::OsStr) -> io::Result<Token> {
+    open_private_leaf(chain, name, true)
+}
+
+fn open_private_leaf(chain: &DirectoryChain, name: &std::ffi::OsStr, allow_existing: bool) -> io::Result<Token> {
+    checked_private_leaf(chain, name, Some(allow_existing), false)
+}
+
+fn checked_private_leaf(chain: &DirectoryChain, name: &std::ffi::OsStr, create: Option<bool>, moving: bool) -> io::Result<Token> {
+    checked_leaf_with(chain, name, create, if moving { windows_sys::Win32::Storage::FileSystem::DELETE } else { 0 },
+        |handle| validate_directory_dacl_snapshot(handle, true))
+}
+
+fn checked_leaf_with(chain: &DirectoryChain, name: &std::ffi::OsStr, create: Option<bool>, extra_access: u32, verify: impl FnOnce(HANDLE) -> io::Result<()>) -> io::Result<Token> {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows_sys::Win32::{Foundation::{ERROR_ALREADY_EXISTS, INVALID_HANDLE_VALUE}, Storage::FileSystem::{CreateDirectoryW, CreateFileW, GetFileInformationByHandleEx, GetFileType, GetFinalPathNameByHandleW, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TYPE_DISK, FileAttributeTagInfo, FileIdInfo, OPEN_EXISTING, READ_CONTROL, VOLUME_NAME_GUID}};
     let parent = chain._directories.last().map_or(chain._root.handle, |h| h.0);
@@ -915,11 +941,14 @@ fn create_private_leaf(chain: &DirectoryChain, name: &std::ffi::OsStr) -> io::Re
     let security = PrivateDirectorySecurity::new()?;
     let attributes = security.attributes();
     unsafe {
-        if CreateDirectoryW(terminated.as_ptr(), &attributes) == 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) { return Err(e); }
+        if let Some(allow_existing) = create {
+            if CreateDirectoryW(terminated.as_ptr(), &attributes) == 0 {
+                let e = io::Error::last_os_error();
+                if !allow_existing || e.raw_os_error() != Some(ERROR_ALREADY_EXISTS as i32) { return Err(e); }
+            }
         }
-        let handle = CreateFileW(terminated.as_ptr(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, ptr::null_mut());
+        let access = READ_CONTROL | FILE_READ_ATTRIBUTES | extra_access;
+        let handle = CreateFileW(terminated.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, ptr::null_mut());
         if handle == INVALID_HANDLE_VALUE { return Err(io::Error::last_os_error()); }
         let result = Token(handle);
         if GetFileType(handle) != FILE_TYPE_DISK { return Err(io::Error::new(io::ErrorKind::PermissionDenied, "leaf is not a disk object")); }
@@ -934,7 +963,7 @@ fn create_private_leaf(chain: &DirectoryChain, name: &std::ffi::OsStr) -> io::Re
             if n > 32768 { return Err(io::Error::new(io::ErrorKind::InvalidData, "normalized path exceeds limit")); }
             buffer.resize(n + 1, 0);
         }
-        validate_directory_dacl_snapshot(handle, true)?;
+        verify(handle)?;
         Ok(result)
     }
 }
@@ -1146,6 +1175,37 @@ pub(super) struct StateDirectory {
     _leaf: Token,
     path: std::path::PathBuf,
 }
+
+pub(crate) fn ensure_private_state_parent(path: &std::path::Path) -> io::Result<()> {
+    StateDirectory::acquire(path).map(drop)
+}
+
+#[cfg(feature = "producer-test-fixture")]
+pub fn with_local_preflight_directory(test: impl FnOnce(&std::path::Path)) -> io::Result<()> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath}};
+    let mut raw = ptr::null_mut();
+    let hr = unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, ptr::null_mut(), &mut raw) };
+    let local = if hr >= 0 && !raw.is_null() {
+        let mut len = 0;
+        unsafe {
+            while *raw.add(len) != 0 { len += 1; }
+            Some(std::ffi::OsString::from_wide(std::slice::from_raw_parts(raw, len)))
+        }
+    } else { None };
+    unsafe { CoTaskMemFree(raw.cast()) };
+    let local = std::path::PathBuf::from(local.ok_or_else(|| io::Error::other("LocalAppData lookup failed"))?);
+    let chain = open_existing_directory_chain(&local)?;
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random).map_err(|_| io::Error::other("fixture randomness unavailable"))?;
+    let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("MindTrail-preflight-{suffix}");
+    let _leaf = open_private_leaf(&chain, name.as_ref(), false)?;
+    let fixture = local.join(name);
+    eprintln!("isolated fixture: {}", fixture.display());
+    test(&fixture);
+    Ok(())
+}
 impl StateDirectory {
     pub(super) fn acquire(path: &std::path::Path) -> io::Result<Self> {
         validate_path_syntax(path)?;
@@ -1296,6 +1356,10 @@ fn file_grants_sufficient(grants: [u32; 2], same_principal: bool) -> bool {
 /// Validates a file handle's owner and DACL; callers must validate file type,
 /// reparse status, link count and trusted parent independently.
 fn validate_private_file_acl(handle: HANDLE) -> io::Result<()> {
+    validate_private_file_acl_with_readonly(handle, None)
+}
+
+fn validate_private_file_acl_with_readonly(handle: HANDLE, readonly_sid: Option<&[u32]>) -> io::Result<()> {
     use windows_sys::Win32::{Foundation::LocalFree, Security::{Authorization::{GetSecurityInfo, SE_FILE_OBJECT}, ACL, ACE_HEADER, CreateWellKnownSid, EqualSid, GetAce, IsValidAcl, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, SECURITY_MAX_SID_SIZE, WinLocalSystemSid, INHERIT_ONLY_ACE}};
     struct Descriptor(*mut core::ffi::c_void); impl Drop for Descriptor { fn drop(&mut self) { unsafe { LocalFree(self.0); } } }
     unsafe {
@@ -1317,7 +1381,19 @@ fn validate_private_file_acl(handle: HANDLE) -> io::Result<()> {
             let (flags, mask, offset) = parse_ancestor_ace(bytes)?;
             let sid = raw.cast::<u8>().add(offset).cast();
             if IsValidSid(sid) == 0 { return Err(invalid("file DACL has an invalid SID")); }
-            let who = if EqualSid(sid, user.as_ptr() as *mut _) != 0 { 0 } else if EqualSid(sid, system.as_mut_ptr().cast()) != 0 { 1 } else { return Err(invalid("file DACL grants an unexpected principal")); };
+            let who = if EqualSid(sid, user.as_ptr() as *mut _) != 0 {
+                0
+            } else if EqualSid(sid, system.as_mut_ptr().cast()) != 0 {
+                1
+            } else if readonly_sid.is_some_and(|allowed| {
+                use windows_sys::Win32::Storage::FileSystem::{FILE_GENERIC_READ, FILE_GENERIC_EXECUTE};
+                EqualSid(sid, allowed.as_ptr() as *mut _) != 0
+                    && file_access_expand(mask) & !(FILE_GENERIC_READ | FILE_GENERIC_EXECUTE) == 0
+            }) {
+                continue;
+            } else {
+                return Err(invalid("file DACL grants an unexpected principal"));
+            };
             if flags as u32 & INHERIT_ONLY_ACE == 0 { grants[who] |= file_access_expand(mask); }
         }
         let same_principal = EqualSid(user.as_ptr() as *mut _, system.as_mut_ptr().cast()) != 0;

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172019">
+  <title>夜游方格 · 贪吃蛇</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="snake.js" defer></script>
+</head>
+<body>
+  <main class="arcade">
+    <header class="masthead">
+      <h1>夜游方格</h1>
+      <p>贪吃蛇</p>
+    </header>
+
+    <section class="game" aria-label="贪吃蛇游戏">
+      <div class="arena">
+        <canvas id="board" width="480" height="480" role="img" aria-label="20 乘 20 的贪吃蛇棋盘">此浏览器无法显示游戏棋盘。</canvas>
+        <div class="board-message" id="board-message" aria-hidden="true">
+          <strong id="message-title">准备就绪</strong>
+          <span id="message-detail">按空格或点击开始</span>
+        </div>
+      </div>
+
+      <aside class="controls" aria-label="分数与操作">
+        <div class="scoreboard">
+          <div>
+            <span>当前分数</span>
+            <output id="score" aria-label="当前分数">00</output>
+          </div>
+          <p id="game-status" role="status">准备就绪</p>
+        </div>
+
+        <div class="actions">
+          <button id="play" type="button">开始游戏</button>
+          <button id="restart" class="secondary" type="button">重开</button>
+        </div>
+
+        <div class="steering" role="group" aria-label="方向控制">
+          <button type="button" data-direction="up" aria-label="向上"><span aria-hidden="true">↑</span></button>
+          <button type="button" data-direction="left" aria-label="向左"><span aria-hidden="true">←</span></button>
+          <button type="button" data-direction="down" aria-label="向下"><span aria-hidden="true">↓</span></button>
+          <button type="button" data-direction="right" aria-label="向右"><span aria-hidden="true">→</span></button>
+        </div>
+        <p class="shortcuts"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 或方向键移动<br><kbd>空格</kbd> 开始 / 暂停</p>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

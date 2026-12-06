@@ -4,6 +4,8 @@ use gateway::desktop::DesktopState;
 mod semantic;
 mod connection;
 mod distribution;
+#[cfg(windows)]
+mod state_paths;
 
 fn app_builder(
     resolve_path: impl Fn(&tauri::AppHandle) -> Result<std::path::PathBuf, String> + Send + Sync + 'static,
@@ -59,8 +61,12 @@ fn app_builder_with_state(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = app_builder(|handle| handle.path().home_dir().map(|path| path.join(".path-tracker"))
-        .map_err(|_| "Unable to locate the user home directory.".to_owned()))
+    #[cfg(windows)]
+    let builder = app_builder(|_| state_paths::resolve().map_err(|error| error.to_string()));
+    #[cfg(not(windows))]
+    let builder = app_builder(|handle| handle.path().home_dir().map(|path| path.join(".path-tracker"))
+        .map_err(|_| "Unable to locate the user home directory.".to_owned()));
+    let app = builder
         .build(tauri::generate_context!())
         .expect("error while running MindTrail");
     #[cfg(windows)]

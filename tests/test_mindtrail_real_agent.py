@@ -21,7 +21,7 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).with_name('mindtrail_real_agent.py')
 sys.path.insert(0, str(SCRIPT.parent))
-from mindtrail_real_agent import bounded_stdout, classify_cli_failure, codex_arguments, fixture_environment, model_turn, offline_scenario, online_scenario, parse_jsonl, public_evidence, read_events, register_run, run_owned_turn, safe_existing_path, select_producer_artifact, probe_producer, validate_call_facts, validate_calls, validate_event_projection, validate_live_paths, validate_pages, validate_synthetic_sources, verify_isolated_cli, verify_synthetic_execution, write_report
+from mindtrail_real_agent import bounded_stdout, classify_cli_failure, cleanup_synthetic_work_roots, codex_arguments, fixture_environment, model_turn, offline_scenario, online_scenario, parse_jsonl, public_evidence, read_events, register_run, run_owned_turn, safe_existing_path, select_producer_artifact, probe_producer, validate_call_facts, validate_calls, validate_event_projection, validate_live_paths, validate_pages, validate_synthetic_sources, verify_isolated_cli, verify_synthetic_execution, write_report
 import mindtrail_real_agent_desktop
 from mindtrail_real_agent_desktop import DesktopProcess, PreviewProcess, Workbench, parse_endpoint, validate_graphs
 from mindtrail_real_agent_job import OwnedJob
@@ -572,6 +572,27 @@ class ClosedEntryTests(unittest.TestCase):
             self.assertFalse(first['state'].exists())
             self.assertNotEqual(first['work'], first['state'].parent)
             self.assertTrue(first['webview'].is_dir())
+
+    def test_cleanup_removes_only_owned_idle_synthetic_roots(self):
+        with tempfile.TemporaryDirectory(dir=SCRIPT.parent.parent / '.tools') as tmp:
+            root = Path(tmp).resolve()
+            runs = root / 'runs'; runs.mkdir()
+            fixtures = root / 'fixtures'; fixtures.mkdir()
+            volume = root / 'volume'; volume.mkdir()
+            owned = register_run(runs, fixtures, volume)
+            owned_root = owned['work'].parent
+            foreign = volume / 'MindTrailIsolation'; foreign.mkdir()
+            forged = volume / ('MindTrailSynthetic-' + 'b' * 32); forged.mkdir()
+            (forged / 'owner').write_text('c' * 32, encoding='ascii')
+            removed, skipped = cleanup_synthetic_work_roots(volume)
+            self.assertEqual(removed, [owned_root.name])
+            self.assertEqual(skipped, [forged.name])
+            self.assertFalse(owned_root.exists())
+            self.assertTrue(foreign.is_dir())
+            self.assertTrue((forged / 'owner').is_file())
+            self.assertEqual(cleanup_synthetic_work_roots(volume), ([], [forged.name]))
+            with self.assertRaises(ValueError):
+                cleanup_synthetic_work_roots(Path('volume'))
 
     def test_configuration_is_one_argument_per_override(self):
         args = codex_arguments('cli.exe', 'work', 'model', 'producer.exe', 'state', 'queue"; injected')

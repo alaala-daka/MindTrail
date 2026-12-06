@@ -14,7 +14,7 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
   const copy=async () => { if(!config) return; try { await navigator.clipboard.writeText(config); setMessage('配置已复制。') } catch { setMessage('复制失败，请手动选择配置文本。') } }
   const runCheck=async () => { setBusy(true); setMessage(''); try { setCheck(await client.check()) } catch { setCheck(null); setMessage('本机检查无法完成。') } finally { setBusy(false) } }
   return <section aria-label="连接帮助">
-    <h2>连接 Agent</h2><p>网关：{!status ? '检查中' : status.gateway.status === 'ready' ? '可用' : '不可用'}</p>
+    <h2>连接 Agent</h2><p>网关：{!status ? '检查中' : status.gateway.status === 'ready' ? '可用' : `不可用（${status.gateway.message}）`}</p>
     {status && <p>数据位置：{status.data_path}</p>}
     {!status ? <p>正在检查连接程序…</p> : config ? <><p>程序：{status.producer_path}</p><p>将以下配置复制到自己的 Codex MCP 配置中，然后重启客户端：</p><pre>{config}</pre><button onClick={copy}>复制配置</button></> : <p>连接程序尚未随此版本安装或路径不可用。</p>}
     <p>按任务实际进度使用 trace_task_start、trace_intent、trace_api、trace_file、trace_call、trace_done 和 trace_task_done 上报。</p>

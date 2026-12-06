@@ -288,10 +288,11 @@ class SemanticLiveTests(unittest.TestCase):
                            task_after='真实语义验收 · 已完成 · 5', citation=True,
                            preview_events=5, preview_evidence=1):
         module = self.module
-        state = {'sent': False, 'citation': citation, 'task_reads': 0}
+        state = {'sent': False, 'citation': citation, 'task_reads': 0, 'expressions': []}
         calls = {'events': 0}
         class FakePage:
             def evaluate(self, expression):
+                state['expressions'].append(expression)
                 if 'JSON.parse' in expression:
                     return {'events': [{}] * preview_events, 'evidence': [{}] * preview_evidence}
                 if 'document.activeElement' in expression:
@@ -395,7 +396,7 @@ class SemanticLiveTests(unittest.TestCase):
         self.assertEqual(json.loads((self.report_dir / 'result.json').read_text())['result_category'], 'harness_failure')
 
     def test_run_live_measures_wiring_without_real_desktop(self):
-        self.install_live_fakes()
+        state = self.install_live_fakes()
         module = self.module
         report = module.base_report(ROOT / 'src-tauri/Cargo.toml', 'blocked_missing_dependency', [])
         config = {'base_url': 'https://provider.invalid/v1', 'model': 'model',
@@ -408,6 +409,10 @@ class SemanticLiveTests(unittest.TestCase):
         self.assertEqual(result['request_count'], 1)
         self.assertTrue(result['citations_valid'])
         self.assertTrue(all(value == 'passed' for value in result['checks'].values()))
+        self.assertNotIn('live desktop chain did not run', result['limitations'])
+        self.assertTrue(any('main.connection-home' in item for item in state['expressions']))
+        self.assertTrue(any('aside.task-list' in item for item in state['expressions']))
+        self.assertTrue(any('[role=alert]' in item for item in state['expressions']))
 
     def test_run_live_changed_facts_or_task_blocks_success(self):
         self.install_live_fakes(events_after=b'changed-events', task_after='真实语义验收 · 已完成 · 6')
