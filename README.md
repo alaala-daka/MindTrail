@@ -36,7 +36,7 @@ npm run dev
 
 ### 生成 AI 解读（可选）
 
-在启动 MindTrail 的进程环境中设置 `MINDTRAIL_AI_BASE_URL`、`MINDTRAIL_AI_MODEL` 和 `MINDTRAIL_AI_API_KEY`。API 地址使用 HTTPS，服务须支持非流式 OpenAI 兼容 Chat Completions 和 `json_object` 响应格式。
+在 Windows 桌面应用的工作台左下角打开“设置”，在“模型”中填写 API 地址、模型名称和 API 密钥。配置保存在当前 Windows 用户的凭据管理器中，重新启动应用时自动加载；更改 API 地址时需重新输入密钥。也可以在启动进程前设置 `MINDTRAIL_AI_BASE_URL`、`MINDTRAIL_AI_MODEL` 和 `MINDTRAIL_AI_API_KEY`；已保存的配置优先。API 地址使用 HTTPS，服务须支持非流式 OpenAI 兼容 Chat Completions 和 `json_object` 响应格式。浏览器预览不支持配置或调用模型。
 
 打开真实任务，选中节点并点击“打开解读”。在“AI 解读”中点击“准备解读”，检查预览中的事件和原文，再点击“发送并生成”。应用会把预览范围内的事件数据发送给你配置的服务。事件中可能包含文件路径和 Agent 上报的文本。应用不会据此读取本地文件内容。浏览地图和“事实详情”无需配置 AI 服务。
 

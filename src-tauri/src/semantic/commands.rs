@@ -5,6 +5,20 @@ use super::{service::SemanticService, types::*};
 fn require_main(label: &str) -> Result<(), SemanticError> { if label == "main" { Ok(()) } else { Err(SemanticError::InvalidContext) } }
 
 #[tauri::command]
+pub(crate) fn semantic_settings(window: tauri::WebviewWindow) -> Result<Option<super::settings::SettingsView>, &'static str> {
+    require_main(window.label()).map_err(|_| "invalid_context")?;
+    super::settings::view()
+}
+
+#[tauri::command]
+pub(crate) fn configure_semantic(window: tauri::WebviewWindow, service: tauri::State<'_, Arc<SemanticService>>, base_url: String, model: String, api_key: String) -> Result<ProviderStatus, &'static str> {
+    require_main(window.label()).map_err(|_| "invalid_context")?;
+    let config = super::settings::save(&base_url, &model, &api_key)?;
+    service.configure(Some(config)).map_err(|_| "apply_error")?;
+    service.status().map_err(|_| "apply_error")
+}
+
+#[tauri::command]
 pub(crate) fn semantic_status(window: tauri::WebviewWindow, service: tauri::State<'_, Arc<SemanticService>>) -> Result<ProviderStatus, SemanticError> {
     require_main(window.label())?; service.status()
 }

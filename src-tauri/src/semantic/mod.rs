@@ -5,3 +5,4 @@ pub(crate) mod provider;
 pub(crate) mod service;
 pub(crate) mod commands;
 pub(crate) mod openai_compatible;
+pub(crate) mod settings;

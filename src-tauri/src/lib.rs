@@ -21,7 +21,10 @@ fn app_builder_with_state(
         .setup(move |app| {
             app.manage(state.clone());
             let semantic = Arc::new(semantic::service::SemanticService::default());
-            match semantic::openai_compatible::from_environment() {
+            match semantic::settings::load().and_then(|saved| match saved {
+                Some(config) => Ok(Some(config)),
+                None => semantic::openai_compatible::from_environment(),
+            }) {
                 Ok(config) => { let _ = semantic.configure(config); },
                 Err(error) => semantic.set_config_error(error),
             }
@@ -50,6 +53,8 @@ fn app_builder_with_state(
             gateway::desktop::list_sessions,
             gateway::desktop::read_events,
             semantic::commands::semantic_status,
+            semantic::commands::semantic_settings,
+            semantic::commands::configure_semantic,
             semantic::commands::prepare_insight,
             semantic::commands::generate_insight,
             semantic::commands::cancel_insight,
