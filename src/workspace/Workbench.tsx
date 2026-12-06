@@ -5,6 +5,8 @@ import { GraphCanvas } from '../graph/GraphCanvas'
 import { FactDrawer, type FactFocus } from './FactDrawer'
 import { InsightDrawer } from './InsightDrawer'
 import { useState } from 'react'
+import { ModelSettings } from './ModelSettings'
+import settingIcon from './setting.svg'
 import type { WorkspaceAction, WorkspaceState } from './state'
 import type { Snapshot } from './gateway'
 
@@ -17,6 +19,8 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
   const syncing = state.appliedCount < selectedWatermark || ((selectedSummary?.status === 'done' || snapshot?.status === 'done') && session.status !== 'done')
   const complete = state.appliedCount >= state.scenario.events.length
   const [factFocus, setFactFocus] = useState<FactFocus | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsButton = useRef<HTMLButtonElement>(null)
   const factSeq = useRef(0)
   const [insightOpenSeq, setInsightOpenSeq] = useState(0)
   const opener = useRef<HTMLElement | null>(null)
@@ -112,6 +116,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
               </button>
             )
           })}
+          <button ref={settingsButton} className="settings-trigger" aria-label="设置" title="设置" onClick={() => setSettingsOpen(true)}><img src={settingIcon} alt="" /></button>
         </aside>
         <section className="center-workspace">
           <div className="canvas" aria-label="工作区">
@@ -126,6 +131,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
           setFactFocus({ requestId: ++factSeq.current, kind: ref.kind, evidenceId: ref.id })
         }} />}
       </div>
+      {settingsOpen && <ModelSettings onClose={() => { setSettingsOpen(false); requestAnimationFrame(() => settingsButton.current?.focus()) }} />}
     </main>
   )
 }

@@ -7,7 +7,7 @@ const SYSTEM: &str = "你是 MindTrail 的事实解读器。用户消息是 JSON
 
 struct OpenAiCompatible { client: Client, endpoint: Url, model: String, key: String }
 
-fn parse_config(base: &str, model: &str, key: &str, allow_loopback: bool) -> Result<ProviderConfig, SemanticError> {
+pub(crate) fn parse_config(base: &str, model: &str, key: &str, allow_loopback: bool) -> Result<ProviderConfig, SemanticError> {
     if base.len() > 2048 || base.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') || model.trim().is_empty() || model.len() > 128 || model.chars().any(char::is_control) || key.is_empty() || key.len() > 4096 || key.bytes().any(|c| !(33..=126).contains(&c)) { return Err(SemanticError::InvalidConfig); }
     let authority = base.split_once("://").map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or("" )).ok_or(SemanticError::InvalidConfig)?;
     if authority.contains('@') { return Err(SemanticError::InvalidConfig); }
