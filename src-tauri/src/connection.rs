@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::sync::Arc;
+#[cfg(not(windows))]
 use tauri::Manager;
 use crate::{distribution, gateway::desktop::{DesktopState, DesktopStatus}};
 
@@ -21,8 +22,19 @@ fn require_main(label: &str) -> Result<(), ConnectionError> { if label == "main"
 pub(crate) fn connection_status(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, app: tauri::AppHandle) -> Result<ConnectionStatus, ConnectionError> {
     require_main(window.label())?;
     let path=distribution::producer_path(&app).ok();
-    let data_path=app.path().home_dir().map_err(|_|ConnectionError::PathUnavailable)?.join(".path-tracker").to_string_lossy().into_owned();
-    let gateway=match state.status() { DesktopStatus::Ready { store_id } => DesktopStatus::Ready { store_id }, _ => DesktopStatus::Unavailable { message:"本地网关不可用".into() } };
+    #[cfg(windows)]
+    let data_path = crate::state_paths::target().map_err(|_| ConnectionError::PathUnavailable)?;
+    #[cfg(not(windows))]
+    let data_path = app.path().home_dir().map_err(|_| ConnectionError::PathUnavailable)?.join(".path-tracker");
+    let data_path = data_path.to_string_lossy().into_owned();
+    let gateway = match state.status() {
+        ready @ DesktopStatus::Ready { .. } => ready,
+        #[cfg(windows)]
+        DesktopStatus::Unavailable { message } if message.starts_with(crate::state_paths::MIGRATION_REQUIRED) => {
+            DesktopStatus::Unavailable { message: crate::state_paths::MIGRATION_REQUIRED.into() }
+        }
+        _ => DesktopStatus::Unavailable { message: "本地网关不可用".into() },
+    };
     Ok(ConnectionStatus { gateway, producer_available:path.is_some(), producer_path:path.map(|p|p.to_string_lossy().into_owned()), data_path })
 }
 

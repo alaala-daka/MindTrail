@@ -4,6 +4,10 @@ pub mod http;
 mod recovery;
 #[cfg(windows)]
 mod windows_security;
+#[cfg(windows)]
+pub(crate) use windows_security::{ensure_private_state_parent, state_migration};
+#[cfg(all(windows, feature = "producer-test-fixture"))]
+pub use windows_security::with_local_preflight_directory;
 #[cfg(all(windows, feature = "producer"))]
 pub(crate) use windows_security::{with_producer_queue, read_producer_discovery};
 mod discovery;

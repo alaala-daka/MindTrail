@@ -156,6 +156,7 @@ def locked_cli_bundle(codex):
             raise ValueError('invalid_cli_bundle')
         yield
 SYNTHETIC_VOLUME = Path('D:/')
+SYNTHETIC_WORK_PREFIX = 'MindTrailSynthetic-'
 PUBLIC_CODES = frozenset(('scenario_failed', 'preflight_failed', 'automatic_recovery_unverified',
                           'turn_failed', 'turn_auth_blocked', 'turn_network_blocked', 'turn_quota_blocked', 'turn_rate_limited',
                           'turn_permission_blocked', 'turn_handshake_failed', 'turn_timeout',
@@ -583,7 +584,7 @@ def model_turn(codex, codex_home, model, artifact, run, repo,
         raise ValueError('invalid_turn_identity')
     expected_run = repo / '.tools' / 'real-agent-runs' / ('run-' + ident)
     expected_fixture = repo / '.tools' / 'mcp-stage0-copy' / 'src-tauri' / ('MindTrailAppEvent-' + ident)
-    work_root = SYNTHETIC_VOLUME / ('MindTrailSynthetic-' + ident)
+    work_root = SYNTHETIC_VOLUME / (SYNTHETIC_WORK_PREFIX + ident)
     if not producer.resolve(strict=True).is_relative_to((repo / '.tools' / 'real-agent-fixture-target').resolve(strict=True)):
         raise ValueError('invalid_artifact')
     if (work != work_root / 'work' or fixture != expected_fixture or state != fixture / 'state'
@@ -688,6 +689,38 @@ def recovery_guard_ready(state, job):
     return bool(re.fullmatch('[1-9][0-9]{0,9}', text) and job.contains_active_pid(int(text)))
 
 
+def cleanup_synthetic_work_roots(volume):
+    """Remove only this harness's own idle per-run work roots under one volume root."""
+    volume = Path(volume)
+    if not safe_existing_path(str(volume), directory=True):
+        raise ValueError('unsafe_work_volume')
+    pattern = re.compile(re.escape(SYNTHETIC_WORK_PREFIX) + r'([0-9a-f]{32})')
+    removed, skipped = [], []
+    for item in sorted(volume.iterdir(), key=lambda path: path.name):
+        match = pattern.fullmatch(item.name)
+        if match is None:
+            continue
+        ident = match.group(1)
+        owner, work_owner = item / 'owner', item / 'work' / '.mindtrail-work-owner'
+        try:
+            if (not safe_existing_path(str(item), directory=True)
+                    or not safe_existing_path(str(owner), directory=False)
+                    or not safe_existing_path(str(work_owner), directory=False)
+                    or owner.read_text(encoding='ascii') != ident
+                    or work_owner.read_text(encoding='ascii') != ident):
+                skipped.append(item.name)
+                continue
+            # A live run holds owner without write sharing; never remove under it.
+            with owner.open('r+', encoding='ascii'):
+                pass
+            shutil.rmtree(item)
+        except (OSError, ValueError, UnicodeError):
+            skipped.append(item.name)
+            continue
+        removed.append(item.name)
+    return removed, skipped
+
+
 def register_run(run_parent, manifest_parent, work_volume=None):
     """Create disjoint, uniquely named test paths without adopting existing state."""
     run_parent, manifest_parent = Path(run_parent), Path(manifest_parent)
@@ -701,7 +734,7 @@ def register_run(run_parent, manifest_parent, work_volume=None):
     run.mkdir()
     try:
         fixture.mkdir()
-        work_root = run if work_volume is None else Path(work_volume) / ('MindTrailSynthetic-' + ident)
+        work_root = run if work_volume is None else Path(work_volume) / (SYNTHETIC_WORK_PREFIX + ident)
         if work_volume is not None:
             work_root.mkdir()
             with (work_root / 'owner').open('x', encoding='ascii') as marker:
@@ -1509,12 +1542,25 @@ def main(argv=None):
     parser.add_argument('--live', action='store_true')
     parser.add_argument('--use-user-proxy', action='store_true')
     parser.add_argument('--use-mxc', action='store_true')
+    parser.add_argument('--cleanup', action='store_true')
     parser.add_argument('--codex-exe')
     parser.add_argument('--codex-home')
     parser.add_argument('--model')
     parser.add_argument('--manifest')
     parser.add_argument('--report')
     args = parser.parse_args(argv)
+    if args.cleanup:
+        if args.live:
+            print(json.dumps({'status': 'blocked', 'code': 'conflicting_arguments'}))
+            return 2
+        try:
+            removed, skipped = cleanup_synthetic_work_roots(SYNTHETIC_VOLUME)
+        except (OSError, ValueError):
+            print(json.dumps({'status': 'blocked', 'code': 'unsafe_work_volume'}))
+            return 2
+        print(json.dumps({'status': 'failed' if skipped else 'passed',
+                          'removed': len(removed), 'skipped': len(skipped)}))
+        return 1 if skipped else 0
     # This entry is deliberately closed until all isolation checks exist.
     if args.live:
         if not all((args.codex_exe, args.codex_home, args.model, args.manifest, args.report)):

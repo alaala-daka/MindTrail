@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -156,7 +157,10 @@ def load_manifest(manifest_path):
                 break
     if installer is None:
         raise ReportError('missing_installer_record')
-    return manifest, {'path': installer['path'], 'size': installer['size'], 'sha256': installer['sha256']}
+    version = manifest.get('version')
+    if not isinstance(version, str) or not re.fullmatch(r'[0-9A-Za-z._-]{1,40}', version):
+        raise ReportError('invalid_manifest_version')
+    return manifest, {'path': installer['path'], 'size': installer['size'], 'sha256': installer['sha256'], 'version': version}
 
 
 def _unique(pairs):
@@ -186,7 +190,7 @@ def file_fingerprint(path):
     return {'path': path.name, 'size': size, 'sha256': digest.hexdigest()}
 
 
-def write_blocked(report_dir, installer, environment_id, reason, manifest_installer=None):
+def write_blocked(report_dir, installer, environment_id, reason, manifest_installer=None, allow_existing=False):
     steps = [
         {'name': name, 'status': 'blocked' if name == 'snapshot_recorded' else 'not_run',
          'evidence': None, 'limitation': reason}
@@ -198,7 +202,7 @@ def write_blocked(report_dir, installer, environment_id, reason, manifest_instal
         'installer': installer, 'steps': steps, 'result': 'blocked',
     }
     validate_report(report, manifest_installer=manifest_installer)
-    report_dir.mkdir(parents=True, exist_ok=False)
+    report_dir.mkdir(parents=True, exist_ok=allow_existing)
     (report_dir / 'result.json').write_text(json.dumps(report, indent=2, sort_keys=True), encoding='utf8')
     return report
 
@@ -221,6 +225,54 @@ def read_isolation(path, environment_id):
     return data, None
 
 
+def read_report(path):
+    path = Path(path)
+    try:
+        with path.open('rb') as stream:
+            if os.fstat(stream.fileno()).st_size > 1048576:
+                raise ReportError('invalid_report')
+            report = json.loads(stream.read(1048577), object_pairs_hook=_unique)
+    except (OSError, ValueError):
+        raise ReportError('invalid_report') from None
+    validate_report(report)
+    return report
+
+
+def run_hyperv_driver(args, report_dir):
+    driver = Path(args.hyperv_driver)
+    if not driver.is_file():
+        return None, 'hyperv_driver_missing'
+    command = [
+        'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(driver),
+        '-VmName', args.hyperv_vm,
+        '-Installer', str(Path(args.installer).resolve()),
+        '-Manifest', str(Path(args.release_manifest).resolve()),
+        '-IsolationEvidence', str(Path(args.isolation_evidence).resolve()),
+        '-ReportDir', str(report_dir.resolve()),
+        '-EnvironmentId', args.isolated_environment_id,
+        '-NewInstaller', str(Path(args.new_installer).resolve()),
+        '-NewManifest', str(Path(args.new_manifest).resolve()),
+        '-CodexExe', str(Path(args.codex_exe).resolve()),
+        '-GuestScript', str(Path(args.guest_script).resolve()),
+    ]
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, encoding='utf8', errors='replace',
+            timeout=args.driver_timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, type(error).__name__.lower()
+    output = (completed.stdout or '') + (completed.stderr or '')
+    if output:
+        print(output.rstrip())
+    if completed.returncode != 0:
+        return None, 'hyperv_driver_failed'
+    result_path = report_dir / 'result.json'
+    if not result_path.is_file():
+        return None, 'hyperv_report_missing'
+    return result_path, None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--installer', required=True)
@@ -229,6 +281,13 @@ def main(argv=None):
     parser.add_argument('--isolated-environment-id', required=True)
     parser.add_argument('--isolation-evidence')
     parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--hyperv-vm')
+    parser.add_argument('--new-installer')
+    parser.add_argument('--new-manifest')
+    parser.add_argument('--codex-exe', default=r'C:\Users\aefar\.codex\.sandbox-bin\codex.exe')
+    parser.add_argument('--guest-script', default=str(ROOT / 'tests' / 'installer_guest_acceptance.ps1'))
+    parser.add_argument('--hyperv-driver', default=str(ROOT / 'tests' / 'hyperv-installer-acceptance.ps1'))
+    parser.add_argument('--driver-timeout', type=int, default=3600)
     args = parser.parse_args(argv)
     report_dir = Path(args.report)
     if report_dir.exists():
@@ -252,12 +311,63 @@ def main(argv=None):
         write_blocked(report_dir, installer, args.isolated_environment_id, 'blocked_missing_dependency: ' + reason, manifest_installer)
         print('installer_acceptance=blocked_missing_dependency')
         return 2
-    # Execution from here requires a disposable VM and is deliberately not
-    # automated from the daily workstation; record the verified gate instead.
-    write_blocked(report_dir, installer, args.isolated_environment_id,
-                  'blocked_missing_dependency: automated_install_driver_not_available', manifest_installer)
-    print('installer_acceptance=blocked_missing_dependency')
-    return 2
+    if not args.hyperv_vm or not args.new_installer or not args.new_manifest:
+        write_blocked(report_dir, installer, args.isolated_environment_id,
+                      'blocked_missing_dependency: hyperv_acceptance_inputs_missing', manifest_installer)
+        print('installer_acceptance=blocked_missing_dependency')
+        return 2
+    for label, path in (('new_installer', args.new_installer), ('new_manifest', args.new_manifest)):
+        if not Path(path).is_file():
+            write_blocked(report_dir, installer, args.isolated_environment_id,
+                          'blocked_missing_dependency: ' + label + '_missing', manifest_installer)
+            print('installer_acceptance=blocked_missing_dependency')
+            return 2
+    try:
+        new_manifest_installer = load_manifest(args.new_manifest)[1]
+        new_installer = file_fingerprint(args.new_installer)
+    except ReportError as error:
+        write_blocked(report_dir, installer, args.isolated_environment_id,
+                      'blocked_missing_dependency: new_release_' + str(error), manifest_installer)
+        print('installer_acceptance=blocked_missing_dependency')
+        return 2
+    if (new_installer['sha256'] != new_manifest_installer['sha256']
+            or new_installer['size'] != new_manifest_installer['size']):
+        write_blocked(report_dir, installer, args.isolated_environment_id,
+                      'blocked_missing_dependency: new_installer_mismatch', manifest_installer)
+        print('installer_acceptance=blocked_missing_dependency')
+        return 2
+    result_path, driver_reason = run_hyperv_driver(args, report_dir)
+    if result_path is None:
+        existing = report_dir / 'result.json'
+        if existing.is_file():
+            try:
+                report = read_report(existing)
+                validate_report(report, manifest_installer=manifest_installer)
+                print('installer_acceptance=' + report['result'])
+                return 0 if report['result'] == 'passed' else 4
+            except ReportError as error:
+                print('installer_acceptance=' + str(error))
+                return 4
+        write_blocked(report_dir, installer, args.isolated_environment_id,
+                      'blocked_missing_dependency: ' + driver_reason, manifest_installer, allow_existing=True)
+        print('installer_acceptance=blocked_missing_dependency')
+        return 2
+    try:
+        report = read_report(result_path)
+        validate_report(report, manifest_installer=manifest_installer)
+        if report['environment']['id'] != args.isolated_environment_id:
+            raise ReportError('report_environment_mismatch')
+        if report['environment']['isolation'] != evidence:
+            raise ReportError('report_isolation_mismatch')
+        upgrade = {step['name']: step for step in report['steps']}['upgrade']['evidence'] or {}
+        if (upgrade.get('old_version') != manifest_installer.get('version')
+                or upgrade.get('new_version') != new_manifest_installer.get('version')):
+            raise ReportError('report_version_mismatch')
+    except ReportError as error:
+        print('installer_acceptance=' + str(error))
+        return 4
+    print('installer_acceptance=' + report['result'])
+    return 0 if report['result'] == 'passed' else 4
 
 
 if __name__ == '__main__':

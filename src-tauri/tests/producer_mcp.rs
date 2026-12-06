@@ -24,12 +24,47 @@ fn official_client_initializes_lists_and_queues() {
 fn seven_events_commit_and_old_receipt_survives_restart() {
     let mut random=[0u8;16];getrandom::fill(&mut random).unwrap();let suffix:String=random.iter().map(|v|format!("{v:02x}")).collect();
     let fixture=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("MindTrailMcpReal-{suffix}"));std::fs::create_dir(&fixture).unwrap();let root=fixture.join("state");
-    let gateway=mindtrail_lib::gateway::lifecycle::Gateway::start(&root).unwrap();
+    check_seven_events(&root);
+}
+
+#[test]
+#[ignore = "creates an isolated private directory under the interactive user's LocalAppData"]
+fn local_app_data_gateway_and_producer() {
+    mindtrail_lib::gateway::with_local_preflight_directory(check_candidate).unwrap();
+}
+
+fn check_candidate(fixture: &std::path::Path) {
+    let root = fixture.join("state");
+    check_seven_events(&root);
+    let queue = root.join("producers/mcp/real/queue.sqlite3");
+    let db = rusqlite::Connection::open_with_flags(queue, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let count: i64 = db.query_row("SELECT count(*) FROM entries WHERE status='committed'", [], |row| row.get(0)).unwrap();
+    assert_eq!(count, 7);
+}
+
+#[test]
+#[ignore = "requires MINDTRAIL_TEST_PYTHON, the Codex CLI and Node"]
+fn local_app_data_codex_app_server() {
+    mindtrail_lib::gateway::with_local_preflight_directory(|fixture| {
+        let root = fixture.join("state");
+        let gateway = mindtrail_lib::gateway::lifecycle::Gateway::start(&root).unwrap();
+        let python = std::env::var_os("MINDTRAIL_TEST_PYTHON").expect("set MINDTRAIL_TEST_PYTHON");
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/codex_preflight_job.py");
+        let status = std::process::Command::new(python).args(["-I", "-B"]).arg(script)
+            .arg(fixture).arg(env!("CARGO_BIN_EXE_mindtrail-producer")).status().unwrap();
+        assert!(status.success(), "Codex preflight failed");
+        gateway.shutdown().unwrap();
+    }).unwrap();
+}
+
+fn check_seven_events(root: &std::path::Path) {
+    let gateway=mindtrail_lib::gateway::lifecycle::Gateway::start(root).unwrap();
     let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let start=|| {let mut cmd=tokio::process::Command::new(env!("CARGO_BIN_EXE_mindtrail-producer"));cmd.args(["mcp","--queue","real"]).env("MINDTRAIL_TEST_ROOT",&root);TokioChildProcess::new(cmd).unwrap()};
         let config=||ClientConfig::default().with_protocol_version(ProtocolVersion::V_2025_11_25);
         let client=config().serve(start()).await.unwrap();
+        assert_eq!(client.list_tools(None).await.unwrap().tools.len(),7);
         let events=[("trace_task_start",serde_json::json!({"title":" T ","goal":"G","project":"../project","quote":"quote","context":"context"})),("trace_intent",serde_json::json!({"id":"cap","title":"Capability"})),("trace_api",serde_json::json!({"id":"api","kind":"fn","signature":"fn run()","capability":"cap"})),("trace_file",serde_json::json!({"id":"file","path":"../文件","action":"modify","capability":"cap"})),("trace_call",serde_json::json!({"from":"api","to":"file"})),("trace_done",serde_json::json!({"id":"cap"})),("trace_task_done",serde_json::json!({"summary":"done"}))];
         for (index,(name,mut args)) in events.into_iter().enumerate() {args["session"]=serde_json::json!("real-session");args["operation_id"]=serde_json::json!(format!("op-{index}"));let result=client.call_tool(CallToolRequestParams::new(name).with_arguments(args.as_object().unwrap().clone())).await.unwrap();let data=result.structured_content.unwrap();assert_eq!(data["status"],"committed","{data}");assert_eq!(data["seq"],(index+1) as u64);}
         client.cancel().await.unwrap();
