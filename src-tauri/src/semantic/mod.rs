@@ -1,5 +1,6 @@
 pub(crate) mod types;
 pub(crate) mod snapshot;
+mod source;
 pub(crate) mod validation;
 pub(crate) mod provider;
 pub(crate) mod service;

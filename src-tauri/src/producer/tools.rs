@@ -4,10 +4,10 @@ pub struct NormalizedOperation { pub session:String, pub operation_id:String, pu
 struct Definition { name:&'static str, kind:&'static str, required:&'static [&'static str], optional:&'static [&'static str] }
 const DEFINITIONS:[Definition;7]=[
     Definition{name:"trace_task_start",kind:"task.start",required:&["title","goal","project"],optional:&[]},
-    Definition{name:"trace_intent",kind:"capability.intent",required:&["id","title"],optional:&["summary"]},
-    Definition{name:"trace_done",kind:"capability.done",required:&["id"],optional:&["summary"]},
-    Definition{name:"trace_api",kind:"api.expose",required:&["id","signature","kind"],optional:&["capability","summary"]},
-    Definition{name:"trace_file",kind:"file.change",required:&["id","path","action"],optional:&["capability","purpose","add","del"]},
+    Definition{name:"trace_intent",kind:"capability.intent",required:&["id","title"],optional:&["summary","path","start_line","end_line"]},
+    Definition{name:"trace_done",kind:"capability.done",required:&["id"],optional:&["summary","path","start_line","end_line"]},
+    Definition{name:"trace_api",kind:"api.expose",required:&["id","signature","kind"],optional:&["capability","summary","path","start_line","end_line"]},
+    Definition{name:"trace_file",kind:"file.change",required:&["id","path","action"],optional:&["capability","purpose","add","del","start_line","end_line"]},
     Definition{name:"trace_call",kind:"call.edge",required:&["from","to"],optional:&["kind"]},
     Definition{name:"trace_task_done",kind:"task.done",required:&[],optional:&["summary"]},
 ];
@@ -17,6 +17,10 @@ fn field_schema(tool:&str, field:&str)->Value {
         ("trace_file","action")=>json!({"type":"string","enum":["create","modify","delete"]}),
         ("trace_call","kind")=>json!({"type":"string","enum":["calls","imports"]}),
         ("trace_file","add"|"del")=>json!({"type":"integer","minimum":0,"maximum":crate::protocol::MAX_SAFE_INTEGER}),
+        (_,"start_line")=>json!({"type":"integer","minimum":1,"maximum":crate::protocol::MAX_SAFE_INTEGER,"description":"First line of the reported source location (1-based). Requires path."}),
+        (_,"end_line")=>json!({"type":"integer","minimum":1,"maximum":crate::protocol::MAX_SAFE_INTEGER,"description":"Last line of the reported source location, inclusive. Requires start_line."}),
+        (_,"path")=>json!({"type":"string","description":"Source file path, preferably relative to the project workspace."}),
+        (_,"summary")=>json!({"type":"string","description":"Describe the observed behavior or completed work. For an API, include input, output and relevant error behavior when known."}),
         _=>json!({"type":"string"}),
     }
 }
@@ -33,7 +37,7 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
     let object=arguments.as_object().ok_or("invalid_arguments")?;
     for (key,value) in object {
         if !["session","operation_id","quote","context"].contains(&key.as_str()) && !d.required.contains(&key.as_str()) && !d.optional.contains(&key.as_str()) {return Err("invalid_arguments")}
-        if matches!((name,key.as_str()),("trace_file","add"|"del")) {
+        if matches!(key.as_str(), "start_line" | "end_line" | "add" | "del") {
             if !value.as_u64().is_some_and(|n|n<=crate::protocol::MAX_SAFE_INTEGER) {return Err("invalid_arguments")}
         } else if !value.is_string() {return Err("invalid_arguments")}
         let s=value.as_str().unwrap_or("");
@@ -42,15 +46,42 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
     for field in ["session","operation_id"].into_iter().chain(d.required.iter().copied()) {if !object.get(field).and_then(Value::as_str).is_some_and(|s|!s.trim().is_empty()) {return Err("invalid_arguments")}}
     let mut payload=Map::new();
     for (key,value) in object {
-        match key.as_str() {"session"|"operation_id"|"add"|"del"=>{},"capability"=>{payload.insert("capabilityId".into(),value.clone());},_=>{payload.insert(key.clone(),value.clone());}}
+        let field = match key.as_str() {
+            "session" | "operation_id" | "add" | "del" => continue,
+            "capability" => "capabilityId",
+            "start_line" => "startLine",
+            "end_line" => "endLine",
+            _ => key,
+        };
+        payload.insert(field.into(), value.clone());
     }
     if name=="trace_file" {payload.insert("stats".into(),json!({"add":object.get("add").cloned().unwrap_or(json!(0)),"del":object.get("del").cloned().unwrap_or(json!(0))}));}
     if name=="trace_call" && !payload.contains_key("kind") {payload.insert("kind".into(),json!("calls"));}
+    if !crate::protocol::valid_source_location(&payload) { return Err("invalid_arguments"); }
     Ok(NormalizedOperation{session:object["session"].as_str().unwrap().into(),operation_id:object["operation_id"].as_str().unwrap().into(),kind:d.kind,payload:Value::Object(payload)})
 }
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test]
+    fn source_location_normalizes_into_a_valid_append_operation() {
+        let args = json!({"session":"s","operation_id":"op","id":"api","signature":"GET /api","kind":"http",
+            "summary":"Loads a record","path":"src/api.rs","start_line":12,"end_line":18});
+        let operation = normalize_tool("trace_api", &args).unwrap();
+        let bytes = serde_json::to_vec(&json!([{"v":1,"session":operation.session,"operation_id":operation.operation_id,
+            "ts":"2026-12-07T08:00:00Z","type":operation.kind,"payload":operation.payload}])).unwrap();
+        let batch = crate::protocol::decode_append(&bytes).unwrap();
+        let event = batch.items()[0].with_seq(2).unwrap();
+        assert_eq!(event["payload"]["path"], "src/api.rs");
+        assert_eq!(event["payload"]["startLine"], 12);
+        assert_eq!(event["payload"]["endLine"], 18);
+        let mut wrong = args.clone();
+        wrong["end_line"] = json!(11);
+        assert!(normalize_tool("trace_api", &wrong).is_err());
+        let mut wrong = args;
+        wrong.as_object_mut().unwrap().remove("path");
+        assert!(normalize_tool("trace_api", &wrong).is_err());
+    }
     #[test] fn all_schemas_and_normalization_cover_seven_tools() {
         let cases=[("trace_task_start",json!({"title":"T","goal":"G","project":"P"}),"task.start"),("trace_intent",json!({"id":"i","title":"T"}),"capability.intent"),("trace_done",json!({"id":"i"}),"capability.done"),("trace_api",json!({"id":"a","signature":" f() ","kind":"fn","capability":"i"}),"api.expose"),("trace_file",json!({"id":"f","path":"../资料","action":"modify"}),"file.change"),("trace_call",json!({"from":"a","to":"f"}),"call.edge"),("trace_task_done",json!({}),"task.done")];
         assert_eq!(schemas().len(),7);

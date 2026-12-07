@@ -1,7 +1,7 @@
 use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex}, time::{Duration, SystemTime, UNIX_EPOCH}};
 use super::{provider::SemanticProvider, types::*, validation::validate_result};
 
-pub(crate) const PROMPT_VERSION: &str = "mindtrail-insight-v1";
+pub(crate) const PROMPT_VERSION: &str = "mindtrail-insight-v2";
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProviderOutput { sections: Vec<SemanticSection> }
@@ -46,7 +46,7 @@ impl SemanticService {
         let config = state.config.clone().ok_or(SemanticError::NotConfigured)?;
         if state.tickets.len() >= 8 || state.ticket_bytes + bytes > 2 * 1024 * 1024 { return Err(SemanticError::Busy); }
         let id = random_id()?; let expires_at = time.checked_add(300).ok_or(SemanticError::InvalidContext)?;
-        let preview = Preview { ticket_id: id.clone(), context: input.context.clone(), provider: config.provider.clone(), model: config.model.clone(), prompt_version: PROMPT_VERSION.into(), event_count: input.events.len(), evidence_count: input.evidence.len(), byte_count: bytes, events: input.events.clone(), evidence: input.evidence.clone(), expires_at };
+        let preview = Preview { ticket_id: id.clone(), context: input.context.clone(), provider: config.provider.clone(), model: config.model.clone(), prompt_version: PROMPT_VERSION.into(), event_count: input.events.len(), evidence_count: input.evidence.len(), byte_count: bytes, events: input.events.clone(), evidence: input.evidence.clone(), question: input.question.clone(), source_notes: Vec::new(), expires_at };
         state.ticket_bytes += bytes; state.tickets.insert(id, Ticket { input, config, expires_at, bytes }); Ok(preview)
     }
     pub fn cancel(&self, request_id: &str) -> Result<(), SemanticError> {
@@ -74,15 +74,17 @@ impl SemanticService {
     }
     async fn generate_with_timeout(&self, ticket_id: &str, request_id: &str, timeout: Duration) -> Result<SemanticResult, SemanticError> {
         if request_id.is_empty() || request_id.len() > 128 { return Err(SemanticError::InvalidContext); }
-        let (ticket, cache_key, mut cancel) = {
+        let (ticket, cache_key, cacheable, mut cancel) = {
             let mut state = self.state.lock().map_err(|_| SemanticError::Busy)?;
             if state.requests.len() >= 2 || state.requests.contains_key(request_id) { return Err(SemanticError::Busy); }
             let ticket = state.tickets.remove(ticket_id).ok_or(SemanticError::InvalidContext)?; state.ticket_bytes -= ticket.bytes;
             if ticket.expires_at <= now()? { return Err(SemanticError::InvalidContext); }
             let cache_key = key(&ticket.input, &ticket.config);
-            if let Some((result, _)) = state.cache.get(&cache_key) { return Ok(result.clone()); }
+            // A question or current workspace contents can change at the same event prefix.
+            let cacheable = ticket.input.question.is_none() && !ticket.input.evidence.iter().any(|item| item.kind == EvidenceKind::Src);
+            if cacheable && let Some((result, _)) = state.cache.get(&cache_key) { return Ok(result.clone()); }
             let (sender, receiver) = tokio::sync::watch::channel(false); state.requests.insert(request_id.to_owned(), Request { sender, ticket_id: ticket_id.to_owned(), context: ticket.input.context.clone() });
-            (ticket, cache_key, receiver)
+            (ticket, cache_key, cacheable, receiver)
         };
         let mut active = ActiveRequest { service: self, id: request_id.to_owned(), armed: true };
         let output = tokio::select! {
@@ -101,6 +103,7 @@ impl SemanticService {
         active.armed = false;
         if *request.sender.borrow() || state.config.as_ref().is_none_or(|c| key(&ticket.input, c) != cache_key) { return Err(SemanticError::Cancelled); }
         let result = parsed?;
+        if !cacheable { return Ok(result); }
         let bytes = serde_json::to_vec(&result).map_err(|_| SemanticError::InvalidOutput)?.len();
         while state.cache.len() >= 32 || state.cache_bytes + bytes > 4 * 1024 * 1024 { if let Some(old) = state.order.pop_front() { if let Some((_, n)) = state.cache.remove(&old) { state.cache_bytes -= n; } } else { return Err(SemanticError::Busy); } }
         if let Some((_, old_bytes)) = state.cache.remove(&cache_key) { state.cache_bytes -= old_bytes; state.order.retain(|item| item != &cache_key); }
@@ -163,6 +166,29 @@ mod tests {
             assert!(matches!(svc.generate(&p.ticket_id, "r2").await, Err(SemanticError::InvalidContext)));
             let cached = svc.prepare(input()).unwrap(); assert!(svc.generate(&cached.ticket_id, "r3").await.is_ok()); assert_eq!(f.calls.load(Ordering::SeqCst), 1);
             let expired = svc.prepare_at(input(), 0).unwrap(); assert!(matches!(svc.generate(&expired.ticket_id, "r4").await, Err(SemanticError::InvalidContext)));
+        });
+    }
+
+    #[test]
+    fn semantic_cache_does_not_reuse_answers_for_changed_source_or_questions() {
+        runtime().block_on(async {
+            let service = SemanticService::default();
+            let provider = fake(None, false);
+            service.configure(Some(config(provider.clone()))).unwrap();
+            let baseline = service.prepare(input()).unwrap();
+            service.generate(&baseline.ticket_id, "baseline").await.unwrap();
+            let mut question = input();
+            question.question = Some("What does the handler return?".into());
+            let preview = service.prepare(question).unwrap();
+            service.generate(&preview.ticket_id, "question").await.unwrap();
+            for text in ["return 1;", "return 2;"] {
+                let mut local = input();
+                local.evidence.push(SemanticEvidence { kind: EvidenceKind::Src, id: "s:3".into(), node_id: "n".into(),
+                    seq: 3, text: text.into(), location: Some(SourceLocation { path: "handler.rs".into(), start_line: 1, end_line: 1 }) });
+                let preview = service.prepare(local).unwrap();
+                service.generate(&preview.ticket_id, text).await.unwrap();
+            }
+            assert_eq!(provider.calls.load(Ordering::SeqCst), 4);
         });
     }
     #[test]

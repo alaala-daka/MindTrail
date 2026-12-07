@@ -46,6 +46,19 @@ fn integer(v: &Value) -> Option<u64> {
     let n = if whole.is_empty() { 0 } else { whole.parse::<u64>().ok()? };
     (n <= MAX_SAFE_INTEGER).then_some(n)
 }
+pub(crate) fn valid_source_location(payload: &serde_json::Map<String, Value>) -> bool {
+    let has_path = payload.get("path").and_then(Value::as_str).is_some_and(|path| !path.trim().is_empty());
+    if payload.contains_key("path") && !has_path { return false; }
+    match (payload.get("startLine"), payload.get("endLine")) {
+        (None, None) => true,
+        (Some(start), end) => has_path && start.as_u64().is_some_and(|start| {
+            (1..=MAX_SAFE_INTEGER).contains(&start)
+                && end.is_none_or(|end| end.as_u64().is_some_and(|end| (start..=MAX_SAFE_INTEGER).contains(&end)))
+        }),
+        _ => false,
+    }
+}
+
 fn validate(mut v:Value, append:bool, i:usize)->Result<Value,ProtocolError> {
  let bad=||error("invalid event",Some(i),400);
  let m=v.as_object_mut().ok_or_else(bad)?;
@@ -56,10 +69,11 @@ fn validate(mut v:Value, append:bool, i:usize)->Result<Value,ProtocolError> {
  if !append { let n=integer(&m["seq"]).filter(|n|*n>0).ok_or_else(bad)?; m.insert("seq".into(),n.into()); }
  if !m["ts"].as_str().is_some_and(is_valid_timestamp) {return Err(bad())}
  let kind=m["type"].as_str().ok_or_else(bad)?.to_owned();
- let (required,optional):(&[&str],&[&str])=match kind.as_str() {"task.start"=>(&["title","goal","project"],&[]),"capability.intent"=>(&["id","title"],&["summary"]),"capability.done"=>(&["id"],&["summary"]),"api.expose"=>(&["id","kind","signature"],&["capabilityId","summary"]),"file.change"=>(&["id","path","action","stats"],&["capabilityId","purpose"]),"call.edge"=>(&["from","to","kind"],&[]),"task.done"=>(&[],&["summary"]),_=>return Err(bad())};
+ let (required,optional):(&[&str],&[&str])=match kind.as_str() {"task.start"=>(&["title","goal","project"],&[]),"capability.intent"=>(&["id","title"],&["summary","path","startLine","endLine"]),"capability.done"=>(&["id"],&["summary","path","startLine","endLine"]),"api.expose"=>(&["id","kind","signature"],&["capabilityId","summary","path","startLine","endLine"]),"file.change"=>(&["id","path","action","stats"],&["capabilityId","purpose","startLine","endLine"]),"call.edge"=>(&["from","to","kind"],&[]),"task.done"=>(&[],&["summary"]),_=>return Err(bad())};
  let p=m.get_mut("payload").and_then(Value::as_object_mut).ok_or_else(bad)?;
  if !required.iter().all(|k|p.contains_key(*k)) || p.keys().any(|k| !required.contains(&k.as_str()) && !optional.contains(&k.as_str()) && k!="quote" && k!="context") {return Err(bad())}
- for (k,val) in p.iter_mut() { if k=="stats" { let stats=val.as_object_mut().ok_or_else(bad)?; if stats.len()!=2 || !stats.contains_key("add") || !stats.contains_key("del") {return Err(bad())} for n in stats.values_mut() { *n=integer(n).ok_or_else(bad)?.into(); } } else { let s=val.as_str().ok_or_else(bad)?; if required.contains(&k.as_str()) && s.trim().is_empty() {return Err(bad())} if k=="capabilityId" && s.trim().is_empty() {return Err(bad())} } }
+ for (k,val) in p.iter_mut() { if k=="stats" { let stats=val.as_object_mut().ok_or_else(bad)?; if stats.len()!=2 || !stats.contains_key("add") || !stats.contains_key("del") {return Err(bad())} for n in stats.values_mut() { *n=integer(n).ok_or_else(bad)?.into(); } } else if matches!(k.as_str(), "startLine" | "endLine") { *val = integer(val).ok_or_else(bad)?.into(); } else { let s=val.as_str().ok_or_else(bad)?; if required.contains(&k.as_str()) && s.trim().is_empty() {return Err(bad())} if k=="capabilityId" && s.trim().is_empty() {return Err(bad())} } }
+ if !valid_source_location(p) { return Err(bad()); }
  let enum_ok=match kind.as_str() { "api.expose"=>["http","cli","fn"].contains(&p["kind"].as_str().unwrap()), "file.change"=>["create","modify","delete"].contains(&p["action"].as_str().unwrap()), "call.edge"=>["calls","imports"].contains(&p["kind"].as_str().unwrap()), _=>true }; if !enum_ok {return Err(bad())} Ok(v)
 }
 fn parse(bytes:&[u8],append:bool)->Result<Vec<Value>,ProtocolError> { let raw=raw::parse_batch(bytes).map_err(|e|error(e.message,e.index,e.status))?; let mut result=Vec::new(); let mut session=String::new(); let mut seen=HashSet::new(); let mut previous=0; for (i,v) in raw.into_iter().enumerate() { let v=validate(v,append,i)?; let s=v["session"].as_str().unwrap(); if i==0 {session=s.to_owned()} else if s!=session {return Err(error("mixed sessions",Some(i),400))} if append {if !seen.insert(v["operation_id"].as_str().unwrap().to_owned()) {return Err(error("duplicate operation_id",Some(i),400))}} else {let n=v["seq"].as_u64().unwrap(); if n<=previous {return Err(error("sequence must increase",Some(i),400))} previous=n;} result.push(v); } Ok(result) }
