@@ -11,7 +11,6 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import threading
 import time
@@ -19,7 +18,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-PROMPT_VERSION = 'mindtrail-insight-v1'
+PROMPT_VERSION = 'mindtrail-insight-v2'
 REPORT_KEYS = {'schema', 'kind', 'manifest', 'provider', 'model', 'endpoint_origin',
                'prompt_version', 'input_counts', 'prefix_seq', 'request_count',
                'result_category', 'citations_valid', 'desktop_display', 'checks', 'limitations'}
@@ -237,6 +236,7 @@ def run_live(manifest, report, config):
                  'payload': {'id': 'cap', 'title': '能力'}},
                 {'v': 1, 'session': 'live', 'seq': 3, 'ts': '2024-01-01T00:00:02Z', 'type': 'api.expose',
                  'payload': {'id': 'api', 'capabilityId': 'cap', 'kind': 'http', 'signature': 'GET /live',
+                             'path': 'src/live.ts', 'startLine': 2, 'endLine': 2,
                              'quote': '真实语义原话', 'context': '隔离上下文'}},
                 {'v': 1, 'session': 'live', 'seq': 4, 'ts': '2024-01-01T00:00:03Z', 'type': 'file.change',
                  'payload': {'id': 'file', 'capabilityId': 'cap', 'path': 'src/live.ts', 'action': 'create',
@@ -244,9 +244,11 @@ def run_live(manifest, report, config):
                 {'v': 1, 'session': 'live', 'seq': 5, 'ts': '2024-01-01T00:00:04Z', 'type': 'task.done',
                  'payload': {'summary': '完成'}},
             ]
+            source_root = fixture.root / 'workspace'
+            (source_root / 'src').mkdir(parents=True)
+            (source_root / 'src' / 'live.ts').write_text('export function live() {\n  return { status: 204 }\n}\n', encoding='utf-8')
             if desktop.http_json(endpoint['port'], endpoint['token'], '/v1/events', events) != 200:
                 raise desktop.StepError('event_post_failed')
-            report['input_counts'] = {'events': 5, 'evidence': 1}
             report['prefix_seq'] = 5
             events_before = gateway_events_bytes(endpoint['port'], endpoint['token'])
             home_task = "[...document.querySelectorAll('main.connection-home > button')].find(x => x.textContent.includes('真实语义验收'))"
@@ -261,23 +263,27 @@ def run_live(manifest, report, config):
             drawer = 'document.querySelector(`[aria-label="节点解读"]`)'
             desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer})'), fixture.job.process, 20)
             desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("准备解读"))'), fixture.job.process, 20)
+            for selector, value in [('input', str(source_root)), ('textarea', '依据源码，这个接口返回哪个状态码？')]:
+                page.evaluate(f"""(() => {{
+                    const field = {drawer}.querySelector({json.dumps(selector)});
+                    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, {json.dumps(value)});
+                    field.dispatchEvent(new Event('input', {{bubbles:true}}));
+                }})()""")
             desktop.click(page, f"[...{drawer}.querySelectorAll('button')].find(x => x.textContent.trim() === '准备解读')")
             desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("发送预览"))'), fixture.job.process, 20)
             preview_text = page.evaluate(f'{drawer}.innerText')
-            preview_payload = page.evaluate(f'JSON.parse({drawer}.querySelector("pre").textContent)')
+            preview_payload = page.evaluate(f'JSON.parse({drawer}.querySelector(".insight-preview details:last-of-type pre").textContent)')
             if not isinstance(preview_payload, dict) or not isinstance(preview_payload.get('events'), list) or not isinstance(preview_payload.get('evidence'), list):
                 raise desktop.StepError('preview_payload_missing')
             counts = {'events': len(preview_payload['events']), 'evidence': len(preview_payload['evidence'])}
-            expected_counts = {'events': len(events),
-                               'evidence': sum(1 for event in events if event.get('payload', {}).get('quote'))}
-            prefix_match = re.search(r'前缀：(\d+)', preview_text)
-            if not prefix_match:
-                raise desktop.StepError('preview_prefix_missing')
-            prefix = int(prefix_match.group(1))
+            expected_counts = {'events': 3, 'evidence': 4}
+            prefix = preview_payload.get('context', {}).get('prefix_seq')
             expected_prefix = max(event['seq'] for event in events)
+            excerpt = next((item for item in preview_payload['evidence'] if item.get('kind') == 'src'), {})
             if (counts != expected_counts or prefix != expected_prefix
-                    or f"服务：openai_compatible / {config['model']}" not in preview_text
-                    or f"{counts['events']} 条事件 · {counts['evidence']} 条原话" not in preview_text):
+                    or f"openai_compatible / {config['model']}" not in preview_text
+                    or excerpt.get('location') != {'path': 'src/live.ts', 'start_line': 2, 'end_line': 2}
+                    or excerpt.get('text') != '  return { status: 204 }'):
                 raise desktop.StepError('preview_scope_mismatch')
             report['input_counts'] = counts
             report['prefix_seq'] = prefix
@@ -291,7 +297,7 @@ def run_live(manifest, report, config):
                 '服务未授权，请检查配置。': 'unauthorized', '服务请求受限，请稍后重试。': 'rate_limited',
                 '请求超时，请重试。': 'timeout', '无法连接 AI 服务，请重试。': 'transport',
                 'AI 服务暂不可用，请重试。': 'provider_unavailable', '服务返回格式不兼容，请更换兼容模型后重试。': 'invalid_output',
-                '解读引用无效，请重新生成。': 'invalid_reference', '当前范围没有足够的原话证据。': 'insufficient_evidence',
+                '解读引用无效，请重新生成。': 'invalid_reference', '现有事件和源码不足以回答这个问题。': 'insufficient_evidence',
             }
             category = next((value for message, value in categories.items() if message in text), None)
             elapsed = time.monotonic() - started
@@ -312,14 +318,14 @@ def run_live(manifest, report, config):
                 report['result_category'] = 'passed'
                 expected_header = f"AI 解读 · openai_compatible/{config['model']} · 前缀 {report['prefix_seq']}"
                 report['desktop_display'] = expected_header in text
-                citation_selector = f'[...{drawer}.querySelectorAll("button")].find(x => x.textContent.trim() === "原话")'
+                citation_selector = f'[...{drawer}.querySelectorAll(".insight-result summary")].find(x => x.textContent.trim() === "src/live.ts:2")'
                 citation = page.evaluate(f'Boolean({citation_selector})')
                 revealed = False
                 if citation:
                     desktop.click(page, citation_selector)
                     try:
                         revealed = bool(desktop.wait_for(
-                            lambda: page.evaluate('Boolean(document.activeElement?.dataset.evidenceKind === "quote" && document.activeElement?.querySelector("pre")?.textContent === "真实语义原话")'),
+                            lambda: page.evaluate(f'Boolean({drawer}.querySelector(".insight-result details[open] pre")?.textContent.includes("return {{ status: 204 }}"))'),
                             fixture.job.process, 20))
                     except desktop.StepError:
                         revealed = False

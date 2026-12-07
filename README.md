@@ -34,11 +34,35 @@ npm run dev
 
 其他接入方式、工具参数及重试约定见 [生产者接入说明](sdk/README.md)。
 
+### 迁移 Windows 上的旧版数据
+
+如果 MindTrail 提示“发现旧版 MindTrail 数据”，请运行 `mindtrail-producer.exe migrate-state`。该命令将 `%USERPROFILE%\.path-tracker` 中的任务数据库和待提交事件队列迁移到 `%LOCALAPPDATA%\MindTrailData\state`，并将原始数据目录保留在 `%LOCALAPPDATA%\MindTrailData\legacy-backup`。迁移完成前，本地网关会暂停启动。
+
+1. 在“连接帮助”的“本机路径”中记下 `mindtrail-producer.exe` 的完整路径，然后关闭 MindTrail 和 Codex CLI。如果使用 `npm run tauri dev` 启动，请先结束该命令。
+2. 在 PowerShell 中运行以下命令，将示例路径替换为实际路径。
+
+   ```powershell
+   & 'C:\实际路径\mindtrail-producer.exe' migrate-state
+   ```
+
+3. 看到 `MindTrail state is ready.` 后，重新启动 MindTrail，并运行“本机自检”确认本地网关可用。
+
+如果命令返回 `invalid_arguments`，请确认只传入了 `migrate-state`。如果参数正确，当前的 `mindtrail-producer.exe` 可能是尚未支持该子命令的旧构建。从源码开发时，可在仓库根目录编译并运行当前版本。
+
+```powershell
+cargo build --manifest-path src-tauri/Cargo.toml --locked --features producer --bin mindtrail-producer --target-dir src-tauri/target/producer-current
+if ($LASTEXITCODE -eq 0) {
+    & '.\src-tauri\target\producer-current\debug\mindtrail-producer.exe' migrate-state
+}
+```
+
 ### 生成 AI 解读（可选）
 
 在 Windows 桌面应用的工作台左下角打开“设置”，在“模型”中填写 API 地址、模型名称和 API 密钥。配置保存在当前 Windows 用户的凭据管理器中，重新启动应用时自动加载；更改 API 地址时需重新输入密钥。也可以在启动进程前设置 `MINDTRAIL_AI_BASE_URL`、`MINDTRAIL_AI_MODEL` 和 `MINDTRAIL_AI_API_KEY`；已保存的配置优先。API 地址使用 HTTPS，服务须支持非流式 OpenAI 兼容 Chat Completions 和 `json_object` 响应格式。浏览器预览不支持配置或调用模型。
 
-打开真实任务，选中节点并点击“打开解读”。在“AI 解读”中点击“准备解读”，检查预览中的事件和原文，再点击“发送并生成”。应用会把预览范围内的事件数据发送给你配置的服务。事件中可能包含文件路径和 Agent 上报的文本。应用不会据此读取本地文件内容。浏览地图和“事实详情”无需配置 AI 服务。
+打开真实任务，选中能力或 API 节点并点击“打开解读”。在“AI 解读”中输入本地项目目录的绝对路径，也可写下要了解的问题。点击“准备解读”后，应用会收集关联的 MCP 事件，并按上报的行范围只读打开工作区内的源码。
+
+检查“发送预览”，确认事件和源码片段后点击“发送并生成”。结果中的引用可展开查看具体代码行或定位事件原话。省略工作区路径时，仍可解读已上报的摘要、签名和调用关系。浏览地图和“事实详情”无需配置 AI 服务。
 
 ## 技术架构
 
@@ -47,6 +71,6 @@ npm run dev
 | 桌面工作台 | Tauri 2 提供桌面容器和原生调用接口。React、TypeScript 和 Vite 构建界面，React Flow 和 Dagre 分别负责图形渲染和布局。前端按事件序号将已提交的事件转换为任务状态、节点与连线。 |
 | 事件接入 | 独立的 Rust 进程 `mindtrail-producer` 通过 MCP stdio 接收工具调用，也提供供 TypeScript 和 Python SDK 使用的命令行接口。生产者将待提交事件写入本地队列，再通过本机 HTTP 网关提交。 |
 | 本机网关与存储 | 桌面端启动基于 Rust、Axum 和 Tokio 的网关。网关监听 `127.0.0.1`，使用 Bearer token 校验 HTTP 请求，按 v1 事件协议校验写入并在 SQLite 中保存任务和事件。桌面界面通过 Tauri 命令读取，提交后接收通知，并按事件序号补读。 |
-| AI 解读 | Rust 后端根据所选节点及其对应的已提交事件范围准备输入。用户确认后，适配器调用配置的模型服务，校验输出引用是否能对应到本次发送的原文证据。解读展示在独立面板中，与存储的事件分离。 |
+| AI 解读 | Rust 后端以所选节点及其已提交事件为起点，沿调用关系收集摘要和源码位置，再按需只读打开本地工作区中的行范围。用户确认后，适配器调用配置的模型服务，并校验回答引用属于该次预览。 |
 
 事件格式、写入顺序和重复提交规则见 [v1 事件协议](protocol/v1.md)。

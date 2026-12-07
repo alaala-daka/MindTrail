@@ -23,6 +23,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
   const settingsButton = useRef<HTMLButtonElement>(null)
   const factSeq = useRef(0)
   const [insightOpenSeq, setInsightOpenSeq] = useState(0)
+  const [workspaceRoots, setWorkspaceRoots] = useState(() => new Map<string, string>())
   const opener = useRef<HTMLElement | null>(null)
   const closeFocusSeq = useRef(0)
   const focusCleanup = useRef<(() => void) | null>(null)
@@ -125,7 +126,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
           </div>
           <FactDrawer key={taskKey} session={session} source={real ? 'real' : 'demo'} selectedId={state.selectedId} expanded={state.factsExpanded} tab={state.factTab} onToggle={() => dispatch({ type: 'toggleFacts' })} onTab={tab => dispatch({ type: 'setFactTab', tab })} onOpenInsight={openInsight} focus={factFocus} onLocate={locate} />
         </section>
-        {state.insightNodeId && <InsightDrawer key={taskKey + ':' + state.insightNodeId} session={session} source={real ? 'real' : 'demo'} storeId={state.identity.kind === 'real' ? state.identity.storeId : undefined} nodeId={state.insightNodeId} openSeq={insightOpenSeq} onClose={closeInsight} onLocateNode={locate} onRevealEvidence={ref => {
+        {state.insightNodeId && <InsightDrawer key={taskKey + ':' + state.insightNodeId} session={session} source={real ? 'real' : 'demo'} storeId={state.identity.kind === 'real' ? state.identity.storeId : undefined} workspaceRoot={workspaceRoots.get(taskKey) ?? ''} onWorkspaceRootChange={value => setWorkspaceRoots(previous => new Map(previous).set(taskKey, value))} nodeId={state.insightNodeId} openSeq={insightOpenSeq} onClose={closeInsight} onLocateNode={locate} onRevealEvidence={ref => {
           if (ref.kind === 'src') return
           dispatch({ type: 'revealEvidence', nodeId: ref.nodeId, tab: ref.kind === 'quote' ? 'quotes' : 'diff', closeOverlay: window.innerWidth <= 1180 })
           setFactFocus({ requestId: ++factSeq.current, kind: ref.kind, evidenceId: ref.id })

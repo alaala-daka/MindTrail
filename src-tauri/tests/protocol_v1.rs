@@ -1,6 +1,20 @@
 use mindtrail_lib::protocol::{decode_append, decode_explicit, MAX_BODY_BYTES};
 const EVENT: &str = r#"{"v":1,"session":"s","seq":1,"ts":"2024-02-29T00:00:00Z","type":"task.done","payload":{}}"#;
 fn batch(event: &str) -> String { format!("[{event}]") }
+#[test]
+fn explicit_source_range_requires_path_and_ordered_positive_lines() {
+    let api = r#"{"v":1,"session":"s","seq":2,"ts":"2024-02-29T00:00:00Z","type":"api.expose","payload":{"id":"a","kind":"fn","signature":"f()","path":"src/api.rs","startLine":3,"endLine":9}}"#;
+    let decoded = decode_explicit(batch(api).as_bytes()).unwrap();
+    assert_eq!(decoded.items()[0].payload()["endLine"], 9);
+    for invalid in [
+        api.replace(r#""path":"src/api.rs","#, ""),
+        api.replace(r#""startLine":3,"#, ""),
+        api.replace(r#""startLine":3"#, r#""startLine":0"#),
+        api.replace(r#""endLine":9"#, r#""endLine":2"#),
+    ] {
+        assert!(decode_explicit(batch(&invalid).as_bytes()).is_err());
+    }
+}
 #[test] fn fixture_and_append() {
  let b=decode_explicit(include_bytes!("../../protocol/fixtures/v1-events.json")).unwrap();
  assert_eq!(b.items().len(),7); assert_eq!(b.items()[0].ts(),"2026-11-13T10:00:00+08:00");

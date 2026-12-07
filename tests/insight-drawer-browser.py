@@ -1,9 +1,12 @@
-from playwright.sync_api import sync_playwright
+import os
+from playwright.sync_api import expect, sync_playwright
+
+base_url = os.environ.get('MINDTRAIL_INSIGHT_TEST_URL', 'http://127.0.0.1:4188')
 
 with sync_playwright() as p:
-    browser = p.chromium.launch(channel='msedge', headless=True)
+    browser = p.chromium.launch(channel='msedge', headless=True, args=['--disable-background-networking'])
     page = browser.new_page()
-    page.goto('http://127.0.0.1:4188/tests/insight-harness.html')
+    page.goto(f'{base_url}/tests/insight-harness.html')
     button = lambda name: page.get_by_role('button', name=name, exact=True)
     assert page.get_by_text('代码变更（暂不可用）').count() == 1
     assert page.get_by_text('源码（暂不可用）').count() == 1
@@ -29,5 +32,29 @@ with sync_playwright() as p:
     assert page.get_by_text('节点尚不可用').count() == 1
     button('关闭解读').click()
     assert page.locator('output').inner_text() == 'close'
+
+    page.set_viewport_size({'width': 800, 'height': 750})
+    page.goto(f'{base_url}/tests/insight-harness.html?real')
+    root = page.get_by_role('textbox', name='本地工作区', exact=False)
+    question = page.get_by_role('textbox', name='想了解什么', exact=False)
+    expect(root).to_be_visible()
+    page.keyboard.press('Tab')
+    expect(root).to_be_focused()
+    root.fill(r'C:\work\repo')
+    page.keyboard.press('Tab')
+    expect(question).to_be_focused()
+    question.fill('接口如何返回用户？')
+    button('准备解读').click()
+    expect(page.get_by_text('发送预览')).to_be_visible()
+    page.get_by_text('src/auth/login.ts:12–13', exact=True).click()
+    expect(page.locator('details[open] code').filter(has_text='const user = await findUser(email)')).to_be_visible()
+    page.locator('#commit-event').evaluate('(button) => button.click()')
+    expect(page.get_by_text('已有新事件。', exact=False)).to_be_visible()
+    button('发送并生成').click()
+    expect(page.get_by_text('返回查到的用户。')).to_be_visible()
+    page.get_by_text('src/auth/login.ts:12–13', exact=True).click()
+    expect(page.locator('details[open] code').filter(has_text='return user')).to_be_visible()
+    button('用最新证据重新解读').click()
+    expect(page.get_by_text('事件前缀 #5', exact=False)).to_be_visible()
     browser.close()
     print('InsightDrawer Edge interaction checks passed')

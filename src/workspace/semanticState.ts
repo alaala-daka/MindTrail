@@ -21,6 +21,6 @@ export function semanticReducer(state: SemanticState, action: SemanticAction): S
   }
   if (action.contextKey !== state.contextKey || action.requestId !== state.requestId || action.generation !== state.generation) return state
   if (action.type === 'prepared') return contextKey(action.preview.context) === state.contextKey ? { ...state, status: 'preview', preview: action.preview } : state
-  if (action.type === 'resolved') return contextKey(action.result.context) === state.contextKey ? { ...state, status: 'ready', result: action.result, preview: undefined } : state
+  if (action.type === 'resolved') return contextKey(action.result.context) === state.contextKey ? { ...state, status: 'ready', result: action.result } : state
   return { ...state, status: 'error', error: action.error, preview: undefined, result: undefined }
 }

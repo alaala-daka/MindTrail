@@ -24,16 +24,27 @@ pub(crate) fn semantic_status(window: tauri::WebviewWindow, service: tauri::Stat
 }
 
 #[tauri::command]
-pub(crate) async fn prepare_insight(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, service: tauri::State<'_, Arc<SemanticService>>, context: SemanticContext) -> Result<Preview, SemanticError> {
+pub(crate) async fn prepare_insight(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, service: tauri::State<'_, Arc<SemanticService>>, context: SemanticContext, workspace_root: Option<String>, question: Option<String>) -> Result<Preview, SemanticError> {
     require_main(window.label())?;
     if !service.status()?.configured { return Err(SemanticError::NotConfigured); }
-    let input = state.semantic_snapshot(context).await.map_err(|error| match error.as_str() {
+    let question = question.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
+    if question.as_ref().is_some_and(|value| value.chars().count() > 1000) { return Err(SemanticError::InvalidContext); }
+    let workspace_root = workspace_root.filter(|value| !value.trim().is_empty());
+    if workspace_root.as_ref().is_some_and(|value| value.len() > 4096) { return Err(SemanticError::InvalidWorkspace); }
+    let mut input = state.semantic_snapshot(context).await.map_err(|error| match error.as_str() {
         "invalid_context" => SemanticError::IdentityChanged,
         "invalid_node" | "invalid_events" => SemanticError::InvalidContext,
         "input_too_large" => SemanticError::InputTooLarge,
         _ => SemanticError::GatewayUnavailable,
     })?;
-    service.prepare(input)
+    input.question = question;
+    let (input, notes) = tauri::async_runtime::spawn_blocking(move || {
+        let notes = super::source::collect(&mut input, workspace_root.as_deref())?;
+        Ok::<_, SemanticError>((input, notes))
+    }).await.map_err(|_| SemanticError::InvalidWorkspace)??;
+    let mut preview = service.prepare(input)?;
+    preview.source_notes = notes;
+    Ok(preview)
 }
 
 #[tauri::command]
