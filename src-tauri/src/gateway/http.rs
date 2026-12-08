@@ -50,6 +50,19 @@ impl HttpState {
 #[derive(Clone)]
 pub struct ReadService { access: StoreAccess }
 impl ReadService {
+    pub(crate) async fn insight<T: Send + 'static>(&self, op: impl FnOnce(&Store) -> Result<T, &'static str> + Send + 'static) -> Result<T, &'static str> {
+        self.access.run(move |store| Ok(op(store))).await.map_err(|_| "gateway_unavailable")?
+    }
+    pub(crate) async fn wait_closed(&self) {
+        self.access.wait_closed().await;
+    }
+    pub(crate) fn is_closed(&self) -> bool {
+        self.access.is_closed()
+    }
+    #[cfg(test)]
+    pub(super) fn close_fixture(&self) {
+        self.access.close();
+    }
     pub(super) fn from_access(access: StoreAccess) -> Self { Self { access } }
     pub fn new(state: &HttpState) -> Self { Self { access: state.access.clone() } }
     pub async fn sessions(&self, after: Option<String>, limit: u16) -> Result<Vec<SessionSummary>, ProtocolError> {

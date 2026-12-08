@@ -54,7 +54,7 @@ fn main() {
             ("initialize", r#"{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"synthetic-control","version":"1"}}"#.to_string())
         } else if line.contains("\"method\":\"tools/list\"") {
             marker(&root, "control-tools-request");
-            let tools = ["trace_task_start","trace_intent","trace_api","trace_file","trace_call","trace_done","trace_task_done"].map(|name| format!(r#"{{"name":"{name}","description":"synthetic","inputSchema":{{"type":"object"}}}}"#));
+            let tools = ["trace_task_start","trace_intent","trace_api","trace_file","trace_call","trace_done","trace_task_done","trace_workspace"].map(|name| format!(r#"{{"name":"{name}","description":"synthetic","inputSchema":{{"type":"object"}}}}"#));
             ("tools", format!(r#"{{"tools":[{}]}}"#, tools.join(",")))
         } else { continue };
         let Some(id) = id(&line) else { break };

@@ -1,0 +1,7 @@
+[
+  {"v":1,"session":"drawer-task","seq":1,"ts":"2026-12-07T03:00:00Z","type":"task.start","payload":{"title":"订单查询","goal":"验证工作区候选","project":"orders"}},
+  {"v":1,"session":"drawer-task","seq":2,"ts":"2026-12-07T03:00:00Z","type":"task.workspace","payload":{"workspaceRoot":"C:\\开发\\订单"}},
+  {"v":1,"session":"drawer-task","seq":3,"ts":"2026-12-07T03:01:00Z","type":"api.expose","payload":{"id":"orders","kind":"http","signature":"GET /orders"}},
+  {"v":1,"session":"drawer-task","seq":4,"ts":"2026-12-07T03:02:00Z","type":"task.workspace","payload":{"workspaceRoot":"C:\\开发\\订单 服务","quote":"订单服务","context":"使用新的工作区"}},
+  {"v":1,"session":"drawer-task","seq":5,"ts":"2026-12-07T03:03:00Z","type":"task.done","payload":{"summary":"已完成"}}
+]

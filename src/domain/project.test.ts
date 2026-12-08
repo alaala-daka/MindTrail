@@ -1,4 +1,5 @@
 import fixture from '../../protocol/fixtures/v1-events.json'
+import workspaceFixture from '../../protocol/fixtures/v1-workspace-events.json'
 import type { TrailEvent } from './events'
 import { describe, expect, it } from 'vitest'
 import { scenarios } from '../demo/scenarios'
@@ -92,4 +93,48 @@ it('retains repeated and colon-containing call facts with stable distinct IDs', 
   const events = [...nodes, ...edges]
   expect(projectGraph(projectSession(events, events.length), 'calls').edges.map(e => e.id)).toEqual(['call:5', 'call:6', 'call:7'])
   expect(projectSession(events, 6).callEdges).toEqual(projectSession(events, 7).callEdges.slice(0, 2))
+})
+
+it('projects the last workspace candidate in each task prefix without adding a node', () => {
+  const events = workspaceFixture as TrailEvent[]
+  expect(projectSession(events, 1)).not.toHaveProperty('workspaceCandidate')
+  const first = projectSession(events, 2)
+  expect(first.workspaceCandidate).toEqual({ root: 'C:\\开发\\订单', seq: 2 })
+  expect([...first.nodes.keys()]).toEqual(['root'])
+  expect(first.nodes.get('root')?.events.map(event => event.seq)).toEqual([1])
+
+  const finished = projectSession(events, events.length)
+  expect(finished.workspaceCandidate).toEqual({ root: 'C:\\开发\\订单 服务', seq: 4 })
+  expect(finished.status).toBe('done')
+  expect(finished.lastSeq).toBe(5)
+  expect([...finished.nodes.keys()]).toEqual(['root', 'unassigned', 'orders'])
+
+  const otherStart = { ...events[0], session: 'other-drawer-task' }
+  const otherEvents: TrailEvent[] = [
+    otherStart,
+    { ...otherStart, seq: 2, type: 'task.workspace', payload: { workspaceRoot: 'D:\\订单' } },
+  ]
+  expect(projectSession(otherEvents, 1)).not.toHaveProperty('workspaceCandidate')
+  expect(projectSession(otherEvents, 2).workspaceCandidate).toEqual({ root: 'D:\\订单', seq: 2 })
+  expect(projectSession(events, events.length).workspaceCandidate).toEqual(finished.workspaceCandidate)
+})
+
+it('retains every API report and its first sequence while refreshing the node details', () => {
+  const base = { v: 1 as const, session: 's', ts: '2024-01-01T00:00:00Z' }
+  const events: TrailEvent[] = [
+    { ...base, seq: 1, type: 'task.start', payload: { title: 'T', goal: 'G', project: 'P' } },
+    { ...base, seq: 2, type: 'capability.intent', payload: { id: 'cap', title: 'Capability' } },
+    { ...base, seq: 3, type: 'api.expose', payload: { id: 'api', kind: 'fn', signature: 'before()', capabilityId: 'cap', summary: 'Before', quote: 'original' } },
+    { ...base, seq: 4, type: 'api.expose', payload: { id: 'api', kind: 'fn', signature: 'after()', quote: 'updated' } },
+    { ...base, seq: 5, type: 'call.edge', payload: { from: 'api', to: 'api', kind: 'calls' } },
+  ]
+  expect(projectSession(events, 3).nodes.get('api')?.events).toEqual([events[2]])
+  const projection = projectSession(events, events.length)
+  expect(projection.nodes.get('api')).toMatchObject({
+    title: 'after()', description: undefined, parentId: 'unassigned', firstSeq: 3,
+    events: [events[2], events[3]],
+  })
+  const call = projectGraph(projection, 'calls').edges[0]
+  expect(call.id).toBe(`call:${events[4].seq}`)
+  expect(call).toMatchObject(events[4].payload)
 })

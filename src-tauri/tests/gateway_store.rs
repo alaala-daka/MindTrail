@@ -1,8 +1,29 @@
-use mindtrail_lib::gateway::store::Store;
+use mindtrail_lib::gateway::store::{SCHEMA_VERSION, Store};
 use std::path::PathBuf;
 fn path() -> PathBuf {
     let mut bytes = [0u8; 16]; getrandom::fill(&mut bytes).unwrap();
     std::env::temp_dir().join(format!("mindtrail-{:?}.sqlite", bytes))
+}
+#[test]
+fn version_two_migrates_without_replacing_the_store_or_receipt() {
+    let p = path();
+    let store = Store::open(&p).unwrap();
+    let id = store.store_id().to_owned();
+    let batch = mindtrail_lib::protocol::decode_explicit(include_bytes!(
+        "../../protocol/fixtures/v1-workspace-events.json"
+    )).unwrap();
+    store.write_explicit(&batch).unwrap();
+    let conn = rusqlite::Connection::open(&p).unwrap();
+    conn.execute_batch("DROP TABLE IF EXISTS interface_analyses; PRAGMA user_version=2").unwrap();
+    drop(conn);
+    let upgraded = Store::open(&p).unwrap();
+    assert_eq!(upgraded.store_id(), id);
+    assert_eq!(upgraded.write_explicit(&batch).unwrap().duplicates, 5);
+    let conn = rusqlite::Connection::open(&p).unwrap();
+    assert_eq!(conn.query_row("SELECT count(*) FROM interface_analyses", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    assert_eq!(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0)).unwrap(), SCHEMA_VERSION);
+    drop(conn);
+    std::fs::remove_file(p).unwrap();
 }
 #[test]
 fn identity_persists_and_is_unique() {

@@ -13,6 +13,12 @@ def check_size(browser, width, height):
         page.keyboard.press('Enter')
     node = lambda id: page.locator(f'[data-node-id="{id}"]')
     drawer = page.locator('.insight-drawer')
+    def activate_sample_agent():
+        tab = drawer.get_by_role('tab', name='Agent')
+        if tab.get_attribute('aria-selected') != 'true':
+            drawer.get_by_role('tab', name='事实').focus()
+            page.keyboard.press('ArrowRight')
+            expect(tab).to_be_focused()
     facts = page.locator('.facts')
     expect(node('login-api')).to_have_attribute('aria-pressed', 'true')
     opener = facts.get_by_role('button', name='打开解读')
@@ -36,6 +42,7 @@ def check_size(browser, width, height):
     page.wait_for_timeout(200)
     node('login-api').dblclick()
     expect(drawer).to_contain_text('POST /api/login')
+    activate_sample_agent()
     geometry = drawer.evaluate('''el => { const a=el.getBoundingClientRect(), c=document.querySelector('.center-workspace').getBoundingClientRect(); return {left:a.left, right:a.right, centerRight:c.right} }''')
     if width > 1180: assert abs(geometry['left'] - geometry['centerRight']) < 2
     else: assert geometry['left'] < geometry['centerRight'] - 100
@@ -54,6 +61,7 @@ def check_size(browser, width, height):
         expect(node(candidate)).to_be_focused()
         assert page.locator('.react-flow__viewport').evaluate('(el) => getComputedStyle(el).transform') == camera_before
         node('login-api').dblclick()
+        activate_sample_agent()
         for key in ['Tab', 'Shift+Tab']:
             for _ in range(30):
                 page.keyboard.press(key)
@@ -64,17 +72,19 @@ def check_size(browser, width, height):
     item = facts.locator('[data-evidence-kind="quote"][data-evidence-id="auth:3"]')
     expect(item).to_be_focused(); expect(item).to_be_in_viewport()
     if width <= 1180: expect(drawer).to_have_count(0); node('login-api').dblclick()
+    activate_sample_agent()
     keyboard_activate(drawer.get_by_role('button', name='代码变更', exact=True))
     expect(node('login-api')).to_have_attribute('aria-pressed', 'true')
     expect(facts.get_by_role('button', name='代码变更', exact=True)).to_have_attribute('aria-pressed', 'true')
     item = facts.locator('[data-evidence-kind="diff"][data-evidence-id="login-diff"]')
     expect(item).to_be_focused(); expect(item).to_be_in_viewport()
     if width <= 1180: expect(drawer).to_have_count(0); node('login-api').dblclick()
+    activate_sample_agent()
     keyboard_activate(drawer.get_by_role('button', name='源码', exact=True))
-    source = drawer.locator('pre').locator('..')
+    source = drawer.get_by_role('tabpanel', name='Agent').locator('pre').locator('..')
     expect(source).to_contain_text('随包材料 · src/auth/login.ts · 第 42 行'); expect(source.locator('pre')).to_contain_text('findUserByEmail'); expect(source.locator('pre')).to_contain_text('verifyPassword')
     page.set_viewport_size({'width': width, 'height': 400})
-    scroll = drawer.evaluate('''el => { const body=el.querySelector('.insight-body'), head=el.querySelector('.insight-header'); const before=head.getBoundingClientRect().top; body.scrollTop=body.scrollHeight; return {before, after:head.getBoundingClientRect().top, top:body.scrollTop, max:body.scrollHeight-body.clientHeight} }''')
+    scroll = drawer.evaluate('''el => { const body=el.querySelector('.insight-demo'), head=el.querySelector('.insight-header'); const before=head.getBoundingClientRect().top; body.scrollTop=body.scrollHeight; return {before, after:head.getBoundingClientRect().top, top:body.scrollTop, max:body.scrollHeight-body.clientHeight} }''')
     assert abs(scroll['before']-scroll['after']) < 1
     assert scroll['max'] > 0 and scroll['top'] > 0, f'body did not scroll: {scroll}'
     page.set_viewport_size({'width': width, 'height': height})
@@ -127,6 +137,7 @@ def check_size(browser, width, height):
         control.close()
         page.goto(URL)
         node('login-api').dblclick()
+        activate_sample_agent()
         page.evaluate('''() => { window.savedRAF = window.requestAnimationFrame; window.heldFrames = new Map(); window.nextFrame = 100000; window.savedCancel = window.cancelAnimationFrame; window.requestAnimationFrame = cb => { const id=window.nextFrame++; window.heldFrames.set(id, cb); return id }; window.cancelAnimationFrame = id => { window.heldFrames.delete(id); window.savedCancel(id) } }''')
         drawer.get_by_role('button', name='src/auth/password.ts').click()
         page.wait_for_timeout(100)
@@ -150,7 +161,7 @@ def check_size(browser, width, height):
       const host=document.createElement('div'); document.body.append(host); const root=createRoot(host);
       const sentinel=document.createElement('button'); document.body.append(sentinel);
       const noop=()=>{};
-      const render=async (scenario,count,focus) => { root.render(R.createElement(FactDrawer,{key:scenario.id,session:projectSession(scenario.events,count),selectedId:scenario.id==='auth'?'login-api':'handler',expanded:true,tab:'diff',focus,onToggle:noop,onTab:noop,onLocate:noop,onOpenInsight:noop})); await new Promise(r=>setTimeout(r,80)); };
+      const render=async (scenario,count,focus) => { root.render(R.createElement(FactDrawer,{key:scenario.id,session:projectSession(scenario.events,count),source:'demo',selectedId:scenario.id==='auth'?'login-api':'handler',expanded:true,tab:'diff',focus,onToggle:noop,onTab:noop,onLocate:noop,onOpenInsight:noop})); await new Promise(r=>setTimeout(r,80)); };
       await render(scenarios[0],3,{requestId:1,kind:'diff',evidenceId:'login-diff'});
       if (host.querySelector('[data-evidence-id=login-diff]')) throw Error('expected pending evidence');
       await render(scenarios[1],8,null); sentinel.focus();

@@ -23,43 +23,63 @@ pub(crate) fn semantic_status(window: tauri::WebviewWindow, service: tauri::Stat
     require_main(window.label())?; service.status()
 }
 
+
+use super::agent_types::*;
+
 #[tauri::command]
-pub(crate) async fn prepare_insight(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, service: tauri::State<'_, Arc<SemanticService>>, context: SemanticContext, workspace_root: Option<String>, question: Option<String>) -> Result<Preview, SemanticError> {
-    require_main(window.label())?;
-    if !service.status()?.configured { return Err(SemanticError::NotConfigured); }
-    let question = question.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
-    if question.as_ref().is_some_and(|value| value.chars().count() > 1000) { return Err(SemanticError::InvalidContext); }
-    let workspace_root = workspace_root.filter(|value| !value.trim().is_empty());
-    if workspace_root.as_ref().is_some_and(|value| value.len() > 4096) { return Err(SemanticError::InvalidWorkspace); }
-    let mut input = state.semantic_snapshot(context).await.map_err(|error| match error.as_str() {
-        "invalid_context" => SemanticError::IdentityChanged,
-        "invalid_node" | "invalid_events" => SemanticError::InvalidContext,
-        "input_too_large" => SemanticError::InputTooLarge,
-        _ => SemanticError::GatewayUnavailable,
-    })?;
-    input.question = question;
-    let (input, notes) = tauri::async_runtime::spawn_blocking(move || {
-        let notes = super::source::collect(&mut input, workspace_root.as_deref())?;
-        Ok::<_, SemanticError>((input, notes))
-    }).await.map_err(|_| SemanticError::InvalidWorkspace)??;
-    let mut preview = service.prepare(input)?;
-    preview.source_notes = notes;
-    Ok(preview)
+pub(crate) async fn insight_workspace(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,task: TaskKey)->AgentResult<WorkspaceView>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.workspace(&state,task).await
 }
 
 #[tauri::command]
-pub(crate) async fn generate_insight(window: tauri::WebviewWindow, service: tauri::State<'_, Arc<SemanticService>>, ticket_id: String, request_id: String) -> Result<SemanticResult, SemanticError> {
-    require_main(window.label())?; service.generate(&ticket_id, &request_id).await
+pub(crate) async fn confirm_insight_workspace(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,task: TaskKey, root: String, candidate_seq: Option<u64>)->AgentResult<WorkspaceView>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.confirm(&state,task,root,candidate_seq).await
 }
 
 #[tauri::command]
-pub(crate) fn cancel_insight(window: tauri::WebviewWindow, service: tauri::State<'_, Arc<SemanticService>>, request_id: String) -> Result<(), SemanticError> {
-    require_main(window.label())?; service.cancel(&request_id)
+pub(crate) async fn inspect_interface(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,context: AgentContext)->AgentResult<Inspection>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.inspect(&state,context).await
 }
 
 #[tauri::command]
-pub(crate) fn release_insight(window: tauri::WebviewWindow, service: tauri::State<'_, Arc<SemanticService>>, ticket_id: String, context: SemanticContext) -> Result<(), SemanticError> {
-    require_main(window.label())?; service.release(&ticket_id, &context)
+pub(crate) async fn analyze_interface(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,context: AgentContext, fingerprint: String, request_id: String)->AgentResult<Analysis>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.analyze(&state,context,fingerprint,request_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn list_agent_turns(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,task: TaskKey)->AgentResult<Vec<Turn>>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.turns(&state,task).await
+}
+
+#[tauri::command]
+pub(crate) async fn send_agent_turn(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,context: AgentContext, request_id: String, message: String)->AgentResult<Turn>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.send(&state,context,request_id,message).await
+}
+
+#[tauri::command]
+pub(crate) async fn read_agent_reference(window:tauri::WebviewWindow,state:tauri::State<'_,Arc<DesktopState>>,service:tauri::State<'_,Arc<SemanticService>>,task: TaskKey, owner: Owner, reference_id: String)->AgentResult<OpenReference>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    service.agent.reference(&state,task,owner,reference_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn read_event_source(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, service: tauri::State<'_, Arc<SemanticService>>, task: TaskKey, seq: u64) -> AgentResult<OpenReference> {
+    require_main(window.label()).map_err(|_| "invalid_context")?;
+    service.agent.event_source(&state, task, seq).await
+}
+
+#[tauri::command]
+pub(crate) async fn cancel_agent_request(window:tauri::WebviewWindow,service:tauri::State<'_,Arc<SemanticService>>,context:AgentContext,request_id:String)->AgentResult<()>{
+    require_main(window.label()).map_err(|_|"invalid_context")?;
+    // The agent lock is held across the SQLite commit, so waiting for it must not run on the main thread.
+    let agent = service.agent.clone();
+    tauri::async_runtime::spawn_blocking(move || agent.cancel(context,request_id)).await.map_err(|_|"gateway_unavailable")?
 }
 
 #[cfg(test)]

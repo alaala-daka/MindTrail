@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface EventV1 { v: 1; session: string; seq: number; ts: string; type: string; payload: { [key: string]: Json } }
+export type TaskWorkspaceEventV1 = Omit<EventV1, 'type' | 'payload'> & { type: 'task.workspace'; payload: { workspaceRoot: string } };
 export interface ProducerError { error: { code: string; message: string; index?: number; last_seq?: number; expected_seq?: number; offending_seq?: number } }
 export type SubmitResult = { status: 'queued'; batch_id: string; session: string } | { status: 'committed'; batch_id: string; session: string; receipt: { accepted: number; duplicates: number; last_seq: number } } | ProducerError;
 export type FlushResult = { committed: number; pending: number; blocked: number } | ProducerError;

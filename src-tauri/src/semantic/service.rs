@@ -14,7 +14,7 @@ struct Request { sender: tokio::sync::watch::Sender<bool>, ticket_id: String, co
 #[derive(Default)]
 struct State { config: Option<ProviderConfig>, config_error: Option<SemanticError>, tickets: HashMap<String, Ticket>, ticket_bytes: usize, requests: HashMap<String, Request>, cache: HashMap<CacheKey, (SemanticResult, usize)>, order: VecDeque<CacheKey>, cache_bytes: usize }
 #[derive(Default)]
-pub struct SemanticService { state: Mutex<State> }
+pub struct SemanticService { state: Mutex<State>,pub(super) agent:Arc<super::agent::AgentService> }
 struct ActiveRequest<'a> { service: &'a SemanticService, id: String, armed: bool }
 impl Drop for ActiveRequest<'_> {
     fn drop(&mut self) { if self.armed { if let Ok(mut state) = self.service.state.lock() { state.requests.remove(&self.id); } } }
@@ -31,6 +31,7 @@ impl SemanticService {
     }
     pub fn configure(&self, config: Option<ProviderConfig>) -> Result<(), SemanticError> {
         let mut state = self.state.lock().map_err(|_| SemanticError::Busy)?;
+        self.agent.configure(config.clone());
         for request in state.requests.values() { let _ = request.sender.send(true); }
         state.tickets.clear(); state.ticket_bytes = 0; state.cache.clear(); state.order.clear(); state.cache_bytes = 0; state.config_error = None; state.config = config; Ok(())
     }
@@ -68,7 +69,7 @@ impl SemanticService {
         }
         Ok(())
     }
-    pub fn cancel_all(&self) { if let Ok(state) = self.state.lock() { for request in state.requests.values() { let _ = request.sender.send(true); } } }
+    pub fn cancel_all(&self) { self.agent.cancel_all(); if let Ok(state) = self.state.lock() { for request in state.requests.values() { let _ = request.sender.send(true); } } }
     pub async fn generate(&self, ticket_id: &str, request_id: &str) -> Result<SemanticResult, SemanticError> {
         self.generate_with_timeout(ticket_id, request_id, Duration::from_secs(30)).await
     }

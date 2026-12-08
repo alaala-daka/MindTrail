@@ -88,6 +88,31 @@ impl Default for DesktopState {
     }
 }
 impl DesktopState {
+    pub(crate) fn with_current_store<T>(&self,expected:&str,op:impl FnOnce()->Result<T,&'static str>)->Result<T,&'static str>{
+        let state=self.inner.lock().unwrap_or_else(|e|e.into_inner());
+        let matches=match &state.slot {
+            Slot::Unavailable(_)=>false,
+            #[cfg(windows)] Slot::Ready(s)=>matches!(s.status(),super::runtime::GatewayStatus::Ready{store_id} if store_id==expected),
+            #[cfg(test)] Slot::TestReady{store_id,..}=>store_id==expected,
+        };
+        if !matches{return Err("gateway_unavailable");}op()
+    }
+    #[cfg(test)]
+    pub(crate) fn insight_fixture(store:std::sync::Arc<super::store::Store>)->Self {
+        let state=Self::default();
+        state.replace_insight_fixture(store);
+        state
+    }
+    #[cfg(test)]
+    pub(crate) fn replace_insight_fixture(&self, store: std::sync::Arc<super::store::Store>) {
+        let store_id = store.store_id().to_owned();
+        let reader = ReadService::from_access(super::access::StoreAccess::new(store));
+        let mut state = self.inner.lock().unwrap();
+        if let Slot::TestReady { reader, .. } = &state.slot {
+            reader.close_fixture();
+        }
+        state.slot = Slot::TestReady { reader, store_id };
+    }
     pub(crate) async fn connection_read_check(&self) -> Result<(), String> {
         self.connection_read_check_with_hook(|| {}).await
     }
@@ -325,7 +350,7 @@ impl DesktopState {
             #[cfg(test)] Slot::TestReady { store_id, .. } => DesktopStatus::Ready { store_id: store_id.clone() },
         }
     }
-    fn snapshot(&self) -> Result<(ReadService, String), String> {
+    pub(crate) fn snapshot(&self) -> Result<(ReadService, String), String> {
         let state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match &state.slot {
             Slot::Unavailable(message) => Err(message.clone()),

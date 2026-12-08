@@ -1,29 +1,43 @@
-import { useLayoutEffect, useRef, type Dispatch } from 'react'
+import { useLayoutEffect, useRef, useState, type Dispatch } from 'react'
 import { scenarios } from '../demo/scenarios'
 import { projectGraph, projectSession } from '../domain/project'
 import { GraphCanvas } from '../graph/GraphCanvas'
 import { FactDrawer, type FactFocus } from './FactDrawer'
 import { InsightDrawer } from './InsightDrawer'
-import { useState } from 'react'
 import { ModelSettings } from './ModelSettings'
 import settingIcon from './setting.svg'
 import type { WorkspaceAction, WorkspaceState } from './state'
 import type { Snapshot } from './gateway'
+import type { InsightAgentView, InspectionScope } from './useInsightAgent'
 
-export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { state: WorkspaceState; dispatch: Dispatch<WorkspaceAction>; snapshot: Snapshot | null; selectReal: (session: string | null) => void; onHome?: () => void }) {
+export function Workbench({ state, dispatch, snapshot, selectReal, onHome, insight, scope, onScopeChange, desktop }: {
+  state: WorkspaceState
+  dispatch: Dispatch<WorkspaceAction>
+  snapshot: Snapshot | null
+  selectReal: (session: string | null) => void
+  onHome?: () => void
+  insight?: InsightAgentView
+  scope?: InspectionScope
+  onScopeChange?: (scope: InspectionScope) => void
+  desktop?: boolean
+}) {
   const real = state.identity.kind === 'real'
   const taskKey = JSON.stringify(state.identity)
-  const session = projectSession(state.scenario.events, state.appliedCount)
+  const session = insight?.session ?? projectSession(state.scenario.events, state.appliedCount)
   const selectedSummary = snapshot?.sessions.find(item => item.session === snapshot.selected)
   const selectedWatermark = Math.max(selectedSummary?.last_seq ?? 0, snapshot?.watermark ?? 0)
-  const syncing = state.appliedCount < selectedWatermark || ((selectedSummary?.status === 'done' || snapshot?.status === 'done') && session.status !== 'done')
+  const syncing = session.lastSeq < selectedWatermark || ((selectedSummary?.status === 'done' || snapshot?.status === 'done') && session.status !== 'done')
   const complete = state.appliedCount >= state.scenario.events.length
   const [factFocus, setFactFocus] = useState<FactFocus | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const settingsButton = useRef<HTMLButtonElement>(null)
+  const settingsOpener = useRef<HTMLElement | null>(null)
+  const openSettings = () => {
+    settingsOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setSettingsOpen(true)
+  }
   const factSeq = useRef(0)
   const [insightOpenSeq, setInsightOpenSeq] = useState(0)
-  const [workspaceRoots, setWorkspaceRoots] = useState(() => new Map<string, string>())
   const opener = useRef<HTMLElement | null>(null)
   const closeFocusSeq = useRef(0)
   const focusCleanup = useRef<(() => void) | null>(null)
@@ -117,7 +131,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
               </button>
             )
           })}
-          <button ref={settingsButton} className="settings-trigger" aria-label="设置" title="设置" onClick={() => setSettingsOpen(true)}><img src={settingIcon} alt="" /></button>
+          <button ref={settingsButton} className="settings-trigger" aria-label="设置" title="设置" onClick={openSettings}><img src={settingIcon} alt="" /></button>
         </aside>
         <section className="center-workspace">
           <div className="canvas" aria-label="工作区">
@@ -126,13 +140,24 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome }: { s
           </div>
           <FactDrawer key={taskKey} session={session} source={real ? 'real' : 'demo'} selectedId={state.selectedId} expanded={state.factsExpanded} tab={state.factTab} onToggle={() => dispatch({ type: 'toggleFacts' })} onTab={tab => dispatch({ type: 'setFactTab', tab })} onOpenInsight={openInsight} focus={factFocus} onLocate={locate} />
         </section>
-        {state.insightNodeId && <InsightDrawer key={taskKey + ':' + state.insightNodeId} session={session} source={real ? 'real' : 'demo'} storeId={state.identity.kind === 'real' ? state.identity.storeId : undefined} workspaceRoot={workspaceRoots.get(taskKey) ?? ''} onWorkspaceRootChange={value => setWorkspaceRoots(previous => new Map(previous).set(taskKey, value))} nodeId={state.insightNodeId} openSeq={insightOpenSeq} onClose={closeInsight} onLocateNode={locate} onRevealEvidence={ref => {
+        {state.insightNodeId && <InsightDrawer key={JSON.stringify([taskKey, state.insightNodeId, insightOpenSeq])} session={session}
+          source={real ? 'real' : 'demo'} storeId={state.identity.kind === 'real' ? state.identity.storeId : undefined}
+          events={insight?.events ?? state.scenario.events.slice(0, state.appliedCount)} settingsOpen={settingsOpen}
+          agent={insight?.input ? { controller: insight.controller, input: insight.input, task: insight.input.task, onSettings: openSettings } : undefined}
+          nodeId={state.insightNodeId} openSeq={insightOpenSeq} onClose={closeInsight} onLocateNode={locate} onRevealEvidence={ref => {
           if (ref.kind === 'src') return
           dispatch({ type: 'revealEvidence', nodeId: ref.nodeId, tab: ref.kind === 'quote' ? 'quotes' : 'diff', closeOverlay: window.innerWidth <= 1180 })
           setFactFocus({ requestId: ++factSeq.current, kind: ref.kind, evidenceId: ref.id })
         }} />}
       </div>
-      {settingsOpen && <ModelSettings onClose={() => { setSettingsOpen(false); requestAnimationFrame(() => settingsButton.current?.focus()) }} />}
+      {settingsOpen && <ModelSettings client={insight?.controller.client} desktop={desktop} scope={scope} onScopeChange={onScopeChange}
+        onSaved={provider => { void insight?.controller.modelSaved(provider) }} onClose={() => {
+          setSettingsOpen(false)
+          requestAnimationFrame(() => {
+            if (settingsOpener.current?.isConnected) settingsOpener.current.focus()
+            else settingsButton.current?.focus()
+          })
+        }} />}
     </main>
   )
 }

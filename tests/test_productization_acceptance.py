@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -284,43 +285,38 @@ class SemanticLiveTests(unittest.TestCase):
             else: os.environ[key] = value
         self.temp.cleanup()
     def args(self, *extra): return ['--desktop-fixture-manifest', str(ROOT / 'src-tauri/Cargo.toml'), '--report', str(self.report_dir), *extra]
-    def install_live_fakes(self, request_count=1, events_after=b'synthetic-events',
-                           task_after='真实语义验收 · 已完成 · 5', citation=True,
-                           preview_events=5, preview_evidence=1):
+    def live_request(self):
         module = self.module
-        state = {'sent': False, 'citation': citation, 'task_reads': 0, 'expressions': []}
+        prompt = {'nodeId': 'api', 'mode': 'chat', 'question': module.LIVE_QUESTION, 'missing': [], 'history': [],
+                  'events': [{'referenceId': 'opaque-id', 'report': {'type': 'api.expose', 'payload': module.LIVE_API}}]}
+        return {'messages': [{'role': 'system', 'content': 'synthetic prompt'},
+                             {'role': 'user', 'content': json.dumps(prompt)}]}
+
+    def install_live_fakes(self, request_count=1, events_after=b'synthetic-events',
+                           task_after='真实语义验收 · 已完成 · 6', citation=True, displayed_prefix=6):
+        module = self.module
+        desktop = module.load_desktop_module()
+        scope = module.request_scope(json.dumps(self.live_request()))
+        state = {'consented': False, 'sent': False, 'expressions': [], 'events': [], 'raw_opened': 0}
         calls = {'events': 0}
         class FakePage:
             def evaluate(self, expression):
                 state['expressions'].append(expression)
-                if 'JSON.parse' in expression:
-                    return {'events': [{}] * preview_events, 'evidence': [{}] * preview_evidence}
-                if 'document.activeElement' in expression:
-                    return state['citation'] is True
-                if "=== '发送并生成'" in expression:
-                    state['sent'] = True
+                if '?.textContent.includes("已完成 · 6")' in expression:
                     return True
-                if '=== "原话"' in expression:
-                    if not state['citation']: return False
-                    state['citation'] = True
-                    return True
-                if expression.lstrip().startswith('['):
-                    return True
-                if '?.textContent' in expression:
-                    state['task_reads'] += 1
-                    return task_after if state['task_reads'] >= 3 else '真实语义验收 · 已完成 · 5'
-                if '.innerText' in expression:
-                    if state['sent']:
-                        return 'AI 解读 · openai_compatible/model · 前缀 5 原话'
-                    return ('发送预览 服务：openai_compatible / model · https://provider.invalid '
-                            '任务：live · 节点：api · 前缀：5 5 条事件 · 1 条原话 · 99 字节')
+                if 'aside.task-list' in expression and expression.endswith('?.textContent'):
+                    return task_after if state['sent'] else '真实语义验收 · 已完成 · 6'
+                if '.agent-reference button' in expression:
+                    return citation
+                if 'textContent' in expression and '.agent-answer' in expression:
+                    return '接口签名是 GET /live。'
                 return True
             def close(self): pass
         class FakeJob:
             process = object()
         class FakeFixture:
             def __init__(self, *args, **kwargs): self.job = FakeJob()
-            def endpoint(self): return {'port': 1, 'token': 'synthetic'}
+            def endpoint(self): return {'port': 1, 'token': 'synthetic', 'store_id': 'test-store'}
             def page(self): return FakePage()
             def close(self): pass
         class FakePreview:
@@ -328,20 +324,50 @@ class SemanticLiveTests(unittest.TestCase):
             def close(self): pass
         class FakeProxy:
             def __init__(self, upstream):
-                self.url = 'http://127.0.0.1:1/v1'
-                self.requests = [{'started': 0.0, 'status': 200, 'duration': 0.001}] * request_count
+                self.origin = 'http://127.0.0.1:1'
+                self.url = self.origin + '/v1'
+            @property
+            def requests(self):
+                if not state['sent']:
+                    return []
+                return [{'scope': scope, 'status': 200, 'forwarded': True}] * min(request_count, 1) + [
+                    {'scope': None, 'status': 409, 'forwarded': False}] * max(request_count - 1, 0)
             def close(self): pass
         class FakeDesktop:
-            StepError = Exception
-            Preview = FakePreview
-            Fixture = FakeFixture
+            class StepError(ValueError): pass
+            DRAWER, OPEN_INSIGHT = desktop.DRAWER, desktop.OPEN_INSIGHT
+            query, named = staticmethod(desktop.query), staticmethod(desktop.named)
+            Preview, Fixture = FakePreview, FakeFixture
             def base_env(self): return {}
             def build_fixture(self, *args, **kwargs): return ('fixture', 'dist', 'producer')
             def free_port(self): return 1
-            def http_json(self, *args, **kwargs): return 200
-            def wait_for(self, fn, process, timeout=30): return fn()
-            def click(self, page, expression): return page.evaluate(expression)
+            def http_json(self, port, token, path, events):
+                state['events'] = events
+                return 200
+            def wait_for(self, fn, process, timeout=30):
+                result = fn()
+                if not result: raise self.StepError('ui_timeout')
+                return result
+            def click(self, page, expression):
+                if not page.evaluate(expression): raise self.StepError('missing_control')
             def graph(self, page): return {'nodes': [], 'edges': [1, 2, 3]}
+            def reveal_event_json(self, page, seq):
+                state['raw_opened'] += 1
+                return state['events'][seq - 1]
+            def confirm_workspace(self, page, process, panel, root, model, origin):
+                if ('.insight-agent' not in panel or not (root / 'src' / 'live.ts').is_file()
+                        or state['events'][4]['payload']['workspaceRoot'] != str(root)
+                        or model != 'model' or origin != 'http://127.0.0.1:1'):
+                    raise self.StepError('workspace_consent_scope_mismatch')
+                state['consented'] = True
+            def send_chat(self, page, process, message):
+                if not state['consented'] or message != module.LIVE_QUESTION:
+                    raise self.StepError('workspace_consent_missing')
+                state['sent'] = True
+            def agent_turns(self, page, store_id, session_id):
+                if not state['sent']: return []
+                return [{'user': module.LIVE_QUESTION, 'status': 'done', 'context': {
+                    'storeId': store_id, 'sessionId': session_id, 'nodeId': 'api', 'prefixSeq': displayed_prefix}}]
         def events(*args, **kwargs):
             calls['events'] += 1
             return b'synthetic-events' if calls['events'] == 1 else events_after
@@ -404,18 +430,20 @@ class SemanticLiveTests(unittest.TestCase):
         result = module.run_live(ROOT / 'src-tauri/Cargo.toml', report, config)
         module.validate_report(result)
         self.assertEqual(result['result_category'], 'passed')
-        self.assertEqual(result['prefix_seq'], 5)
-        self.assertEqual(result['input_counts'], {'events': 5, 'evidence': 1})
+        self.assertEqual(result['prefix_seq'], 6)
+        self.assertEqual(result['input_counts'], {'events': 1, 'evidence': 1})
         self.assertEqual(result['request_count'], 1)
         self.assertTrue(result['citations_valid'])
         self.assertTrue(all(value == 'passed' for value in result['checks'].values()))
         self.assertNotIn('live desktop chain did not run', result['limitations'])
         self.assertTrue(any('main.connection-home' in item for item in state['expressions']))
         self.assertTrue(any('aside.task-list' in item for item in state['expressions']))
-        self.assertTrue(any('[role=alert]' in item for item in state['expressions']))
+        self.assertTrue(any('.agent-answer, .agent-error' in item for item in state['expressions']))
+        self.assertTrue(state['consented'])
+        self.assertEqual(state['raw_opened'], 2)
 
     def test_run_live_changed_facts_or_task_blocks_success(self):
-        self.install_live_fakes(events_after=b'changed-events', task_after='真实语义验收 · 已完成 · 6')
+        self.install_live_fakes(events_after=b'changed-events', task_after='真实语义验收 · 已完成 · 7')
         module = self.module
         report = module.base_report(ROOT / 'src-tauri/Cargo.toml', 'blocked_missing_dependency', [])
         config = {'base_url': 'https://provider.invalid/v1', 'model': 'model',
@@ -425,13 +453,13 @@ class SemanticLiveTests(unittest.TestCase):
         self.assertEqual(result['checks']['task_state_unchanged'], 'failed')
         with self.assertRaises(ValueError): module.validate_report(result)
 
-    def test_run_live_preview_scope_must_match_posted_events(self):
-        self.install_live_fakes(preview_events=4)
+    def test_run_live_turn_prefix_must_match_posted_events(self):
+        self.install_live_fakes(displayed_prefix=5)
         module = self.module
         report = module.base_report(ROOT / 'src-tauri/Cargo.toml', 'blocked_missing_dependency', [])
         config = {'base_url': 'https://provider.invalid/v1', 'model': 'model',
                   'key': 'synthetic', 'endpoint_origin': 'https://provider.invalid'}
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(ValueError, 'agent_turn_scope_mismatch'):
             module.run_live(ROOT / 'src-tauri/Cargo.toml', report, config)
 
     def test_run_live_retry_blocks_success(self):
@@ -476,11 +504,18 @@ class SemanticLiveTests(unittest.TestCase):
         unknown = json.loads(json.dumps(base)); unknown['checks']['raw_text'] = 'secret'
         with self.assertRaises(ValueError): self.module.validate_report(unknown)
 
-    def test_prompt_version_matches_rust_source(self):
-        source = (ROOT / 'src-tauri/src/semantic/service.rs').read_text(encoding='utf8')
-        match = re.search(r'PROMPT_VERSION: &str = "([^"]+)"', source)
-        self.assertIsNotNone(match)
-        self.assertEqual(self.module.PROMPT_VERSION, match.group(1))
+    def test_request_scope_keeps_only_the_prompt_hash_and_evidence_counts(self):
+        module = self.module
+        request = self.live_request()
+        body = json.dumps(request)
+        scope = module.request_scope(body)
+        self.assertEqual(scope, {'prompt_version': 'sha256:' + hashlib.sha256(b'synthetic prompt').hexdigest(),
+                                 'input_counts': {'events': 1, 'evidence': 1}})
+        prompt = json.loads(request['messages'][1]['content'])
+        prompt['events'][0]['report']['payload']['quote'] = 'wrong task quote'
+        request['messages'][1]['content'] = json.dumps(prompt)
+        with self.assertRaisesRegex(ValueError, 'unexpected_agent_scope'):
+            module.request_scope(json.dumps(request))
 
     def test_counting_proxy_forwards_and_counts_one_request(self):
         module = self.module
@@ -502,14 +537,19 @@ class SemanticLiveTests(unittest.TestCase):
         thread.start()
         proxy = module.CountingProxy(f'http://127.0.0.1:{upstream.server_address[1]}/v1')
         try:
-            request = urllib.request.Request(proxy.url + '/chat/completions', data=b'{"x":1}',
+            request = urllib.request.Request(proxy.url + '/chat/completions', data=json.dumps(self.live_request()).encode(),
                                              headers={'Content-Type': 'application/json', 'Authorization': 'Bearer synthetic'},
                                              method='POST')
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as response:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(request, timeout=10) as response:
                 self.assertEqual(response.status, 200)
+            with self.assertRaises(urllib.error.HTTPError) as blocked:
+                opener.open(request, timeout=10)
+            self.assertEqual(blocked.exception.code, 409)
+            blocked.exception.close()
             self.assertEqual(upstream.count, 1)
-            self.assertEqual(len(proxy.requests), 1)
-            self.assertEqual(proxy.requests[0]['status'], 200)
+            self.assertEqual([entry['status'] for entry in proxy.requests], [200, 409])
+            self.assertEqual([entry['forwarded'] for entry in proxy.requests], [True, False])
         finally:
             proxy.close()
             upstream.shutdown()

@@ -959,6 +959,30 @@ class ClosedEntryTests(unittest.TestCase):
                 probe_producer(binary, root / 'state', {})
             self.assertFalse((root / 'state').exists())
 
+    def test_probe_requires_the_complete_tool_inventory(self):
+        with tempfile.TemporaryDirectory(dir=SCRIPT.parent.parent / '.tools') as tmp:
+            root = Path(tmp).resolve()
+            binary = root / 'fixture.exe'
+            binary.write_bytes(b'MINDTRAIL_TEST_ROOT')
+            for names, valid in (
+                (mindtrail_real_agent.DISCOVERED_TOOLS, True),
+                (mindtrail_real_agent.TOOLS, False),
+                ((*mindtrail_real_agent.DISCOVERED_TOOLS, 'trace_workspace'), False),
+            ):
+                with self.subTest(names=names), patch.object(mindtrail_real_agent, 'safe_existing_path', return_value=True), patch.object(mindtrail_real_agent.subprocess, 'Popen') as launch:
+                    child = launch.return_value
+                    child.stdin = io.BytesIO()
+                    child.stdout = io.BytesIO(
+                        b'{"id":1,"result":{}}\n' +
+                        json.dumps({'id': 2, 'result': {'tools': [{'name': name} for name in names]}}).encode() + b'\n'
+                    )
+                    child.wait.return_value = child.poll.return_value = 0
+                    if valid:
+                        self.assertTrue(probe_producer(binary, root / 'state', {}))
+                    else:
+                        with self.assertRaisesRegex(ValueError, '^probe_tools$'):
+                            probe_producer(binary, root / 'state', {})
+
     def test_synthetic_source_rejects_extra_code_before_execution(self):
         with tempfile.TemporaryDirectory(dir=SCRIPT.parent.parent / '.tools') as tmp:
             root = Path(tmp).resolve()

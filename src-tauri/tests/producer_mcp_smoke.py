@@ -39,7 +39,11 @@ try:
     send({"jsonrpc":"2.0","id":2,"method":"ping"})
     assert reply()["result"] == {}
     send({"jsonrpc":"2.0","id":3,"method":"tools/list"})
-    assert len(reply()["result"]["tools"]) == 7
+    names = sorted(tool["name"] for tool in reply()["result"]["tools"])
+    assert names == [
+        "trace_api", "trace_call", "trace_done", "trace_file", "trace_intent",
+        "trace_task_done", "trace_task_start", "trace_workspace",
+    ]
     call={"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"trace_task_start","arguments":{"session":"smoke","operation_id":"op","title":"标题","goal":"goal","project":"project"}}}
     send(call)
     result=reply()
@@ -49,7 +53,7 @@ try:
     assert reply()["result"]["structuredContent"]["status"] == "queued"
     process.stdin.close()
     assert process.wait(timeout=8) == 0, process.stderr.read().decode(errors="replace")
-    print("PASS isolated subprocess initialize, ping, seven tools and durable queued retry; fixture:", fixture)
+    print("PASS isolated subprocess initialize, ping, eight tools and durable queued retry; fixture:", fixture)
 finally:
     if process.poll() is None:
         process.kill()

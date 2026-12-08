@@ -2,8 +2,9 @@ use serde_json::{json,Map,Value};
 
 pub struct NormalizedOperation { pub session:String, pub operation_id:String, pub kind:&'static str, pub payload:Value }
 struct Definition { name:&'static str, kind:&'static str, required:&'static [&'static str], optional:&'static [&'static str] }
-const DEFINITIONS:[Definition;7]=[
+const DEFINITIONS:[Definition;8]=[
     Definition{name:"trace_task_start",kind:"task.start",required:&["title","goal","project"],optional:&[]},
+    Definition { name: "trace_workspace", kind: "task.workspace", required: &["workspace_root"], optional: &[] },
     Definition{name:"trace_intent",kind:"capability.intent",required:&["id","title"],optional:&["summary","path","start_line","end_line"]},
     Definition{name:"trace_done",kind:"capability.done",required:&["id"],optional:&["summary","path","start_line","end_line"]},
     Definition{name:"trace_api",kind:"api.expose",required:&["id","signature","kind"],optional:&["capability","summary","path","start_line","end_line"]},
@@ -20,6 +21,12 @@ fn field_schema(tool:&str, field:&str)->Value {
         (_,"start_line")=>json!({"type":"integer","minimum":1,"maximum":crate::protocol::MAX_SAFE_INTEGER,"description":"First line of the reported source location (1-based). Requires path."}),
         (_,"end_line")=>json!({"type":"integer","minimum":1,"maximum":crate::protocol::MAX_SAFE_INTEGER,"description":"Last line of the reported source location, inclusive. Requires start_line."}),
         (_,"path")=>json!({"type":"string","description":"Source file path, preferably relative to the project workspace."}),
+        ("trace_workspace", "workspace_root") => json!({
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Absolute local project directory to propose for desktop confirmation (up to 4096 UTF-8 bytes).",
+        }),
         (_,"summary")=>json!({"type":"string","description":"Describe the observed behavior or completed work. For an API, include input, output and relevant error behavior when known."}),
         _=>json!({"type":"string"}),
     }
@@ -49,6 +56,7 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
         let field = match key.as_str() {
             "session" | "operation_id" | "add" | "del" => continue,
             "capability" => "capabilityId",
+            "workspace_root" => "workspaceRoot",
             "start_line" => "startLine",
             "end_line" => "endLine",
             _ => key,
@@ -58,6 +66,11 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
     if name=="trace_file" {payload.insert("stats".into(),json!({"add":object.get("add").cloned().unwrap_or(json!(0)),"del":object.get("del").cloned().unwrap_or(json!(0))}));}
     if name=="trace_call" && !payload.contains_key("kind") {payload.insert("kind".into(),json!("calls"));}
     if !crate::protocol::valid_source_location(&payload) { return Err("invalid_arguments"); }
+    if name == "trace_workspace"
+        && !payload["workspaceRoot"].as_str().is_some_and(crate::protocol::valid_workspace_root)
+    {
+        return Err("invalid_arguments");
+    }
     Ok(NormalizedOperation{session:object["session"].as_str().unwrap().into(),operation_id:object["operation_id"].as_str().unwrap().into(),kind:d.kind,payload:Value::Object(payload)})
 }
 
@@ -82,9 +95,27 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
         wrong.as_object_mut().unwrap().remove("path");
         assert!(normalize_tool("trace_api", &wrong).is_err());
     }
-    #[test] fn all_schemas_and_normalization_cover_seven_tools() {
-        let cases=[("trace_task_start",json!({"title":"T","goal":"G","project":"P"}),"task.start"),("trace_intent",json!({"id":"i","title":"T"}),"capability.intent"),("trace_done",json!({"id":"i"}),"capability.done"),("trace_api",json!({"id":"a","signature":" f() ","kind":"fn","capability":"i"}),"api.expose"),("trace_file",json!({"id":"f","path":"../资料","action":"modify"}),"file.change"),("trace_call",json!({"from":"a","to":"f"}),"call.edge"),("trace_task_done",json!({}),"task.done")];
-        assert_eq!(schemas().len(),7);
+    #[test]
+    fn workspace_normalizes_the_original_path_and_rejects_invalid_arguments() {
+        let args = json!({
+            "session": "s", "operation_id": "op", "workspace_root": r"C:\开发\订单 服务",
+            "quote": "订单服务", "context": "项目根目录",
+        });
+        let operation = normalize_tool("trace_workspace", &args).unwrap();
+        assert_eq!(operation.kind, "task.workspace");
+        assert_eq!(operation.payload, json!({
+            "workspaceRoot": r"C:\开发\订单 服务", "quote": "订单服务", "context": "项目根目录",
+        }));
+
+        for invalid in [json!(" "), json!("x\0y"), json!("界".repeat(1366)), Value::Null] {
+            let mut bad = args.clone();
+            bad["workspace_root"] = invalid;
+            assert!(normalize_tool("trace_workspace", &bad).is_err());
+        }
+    }
+    #[test] fn all_schemas_and_normalization_cover_eight_tools() {
+        let cases=[("trace_task_start",json!({"title":"T","goal":"G","project":"P"}),"task.start"),("trace_workspace",json!({"workspace_root":r"C:\开发\订单"}),"task.workspace"),("trace_intent",json!({"id":"i","title":"T"}),"capability.intent"),("trace_done",json!({"id":"i"}),"capability.done"),("trace_api",json!({"id":"a","signature":" f() ","kind":"fn","capability":"i"}),"api.expose"),("trace_file",json!({"id":"f","path":"../资料","action":"modify"}),"file.change"),("trace_call",json!({"from":"a","to":"f"}),"call.edge"),("trace_task_done",json!({}),"task.done")];
+        assert_eq!(schemas().len(),8);
         for (name,mut args,kind) in cases {args["session"]=json!(" s ");args["operation_id"]=json!("op");let value=normalize_tool(name,&args).unwrap();assert_eq!(value.kind,kind);assert_eq!(value.session," s ");assert_eq!(value.operation_id,"op");assert_eq!(schemas().iter().find(|(n,_)|*n==name).unwrap().1["additionalProperties"],false);}
         let mut file=json!({"session":"s","operation_id":"o","id":"f","path":"x","action":"create"});let first=normalize_tool("trace_file",&file).unwrap();file["add"]=json!(0);file["del"]=json!(0);assert_eq!(first.payload,normalize_tool("trace_file",&file).unwrap().payload);file["quote"]=json!("");assert_ne!(first.payload,normalize_tool("trace_file",&file).unwrap().payload);
     }

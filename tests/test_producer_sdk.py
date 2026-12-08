@@ -9,10 +9,10 @@ import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "sdk" / "python"))
-from mindtrail_producer import MindTrailProducer
+from mindtrail_producer import EventV1, MindTrailProducer, TaskWorkspaceEventV1
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-EVENT = {"v": 1, "session": "s", "seq": 1, "ts": "2024-01-01T00:00:00Z", "type": "task.start", "payload": {"title": "标题", "goal": "G", "project": "../path"}}
+EVENT: EventV1 = {"v": 1, "session": "s", "seq": 1, "ts": "2024-01-01T00:00:00Z", "type": "task.start", "payload": {"title": "标题", "goal": "G", "project": "../path"}}
 
 
 class ProducerSdkTests(unittest.TestCase):
@@ -24,9 +24,16 @@ class ProducerSdkTests(unittest.TestCase):
 
     def test_exact_utf8_and_metacharacter_argument(self):
         batch = "id & echo DO_NOT_RUN | x"
-        os.environ["MINDTRAIL_EXPECT_STDIN"] = json.dumps([EVENT], ensure_ascii=False, separators=(",", ":"))
+        workspace: TaskWorkspaceEventV1 = {
+            "v": 1, "session": "s", "seq": 2, "ts": "2024-01-01T00:00:01Z",
+            "type": "task.workspace", "payload": {"workspaceRoot": r"C:\开发\订单 服务"},
+        }
+        os.environ["MINDTRAIL_EXPECT_STDIN"] = (
+            json.dumps([EVENT], ensure_ascii=False, separators=(",", ":"))[:-1]
+            + r',{"v":1,"session":"s","seq":2,"ts":"2024-01-01T00:00:01Z","type":"task.workspace","payload":{"workspaceRoot":"C:\\开发\\订单 服务"}}]'
+        )
         try:
-            self.assertEqual(MindTrailProducer(str(self.executable)).submit_events("q", batch, [EVENT]), {"status": "queued", "batch_id": batch, "session": "s"})
+            self.assertEqual(MindTrailProducer(str(self.executable)).submit_events("q", batch, [EVENT, workspace]), {"status": "queued", "batch_id": batch, "session": "s"})
         finally:
             del os.environ["MINDTRAIL_EXPECT_STDIN"]
 

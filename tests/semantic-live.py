@@ -18,7 +18,10 @@ import urllib.parse
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
-PROMPT_VERSION = 'mindtrail-insight-v2'
+LIVE_QUESTION = '仅依据已上报事件，不调用工具。请说明接口签名，并引用该接口事件。'
+LIVE_API = {'id': 'api', 'capabilityId': 'cap', 'kind': 'http', 'signature': 'GET /live',
+            'summary': '读取验收状态', 'path': 'src/live.ts', 'startLine': 2, 'endLine': 2,
+            'quote': '真实语义原话', 'context': '隔离上下文'}
 REPORT_KEYS = {'schema', 'kind', 'manifest', 'provider', 'model', 'endpoint_origin',
                'prompt_version', 'input_counts', 'prefix_seq', 'request_count',
                'result_category', 'citations_valid', 'desktop_display', 'checks', 'limitations'}
@@ -44,6 +47,20 @@ def gateway_events_bytes(port, token, session='live'):
         return response.read()
 
 
+def request_scope(body):
+    request = json.loads(body)
+    system, user = request['messages']
+    prompt = json.loads(user['content'])
+    evidence, = prompt['events']
+    ref = evidence['referenceId']
+    expected = {'nodeId': 'api', 'mode': 'chat', 'question': LIVE_QUESTION, 'history': [], 'missing': [],
+                'events': [{'referenceId': ref, 'report': {'type': 'api.expose', 'payload': LIVE_API}}]}
+    if system['role'] != 'system' or user['role'] != 'user' or not isinstance(ref, str) or not ref or prompt != expected:
+        raise ValueError('unexpected_agent_scope')
+    return {'prompt_version': 'sha256:' + hashlib.sha256(system['content'].encode()).hexdigest(),
+            'input_counts': {'events': len(prompt['events']), 'evidence': 1}}
+
+
 class CountingProxy:
     """Loopback relay that forwards the single generation to the configured HTTPS provider."""
 
@@ -67,21 +84,29 @@ class CountingProxy:
                 length = int(self.headers.get('Content-Length', '0'))
                 body = self.rfile.read(min(max(length, 0), 512 * 1024))
                 started = time.monotonic()
+                try:
+                    scope = request_scope(body)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    scope = None
                 with proxy.lock:
-                    proxy.requests.append({'started': started, 'status': None, 'duration': None})
+                    forward = not proxy.requests and scope is not None and self.path == proxy.path
+                    proxy.requests.append({'started': started, 'status': None, 'duration': None,
+                                           'forwarded': forward, 'scope': scope})
                     entry = proxy.requests[-1]
-                status, payload, content_type = 502, b'', 'application/json'
+                status, payload, content_type = 409, b'', 'application/json'
                 connection = None
                 try:
-                    cls = http.client.HTTPSConnection if proxy.secure else http.client.HTTPConnection
-                    connection = cls(proxy.host, proxy.port, timeout=35)
-                    headers = {key: value for key, value in self.headers.items()
-                               if key.lower() in ('authorization', 'content-type', 'accept')}
-                    connection.request('POST', self.path, body=body, headers=headers)
-                    response = connection.getresponse()
-                    status = response.status
-                    content_type = response.getheader('Content-Type', 'application/json')
-                    payload = response.read(128 * 1024 + 1)
+                    if forward:
+                        status = 502
+                        cls = http.client.HTTPSConnection if proxy.secure else http.client.HTTPConnection
+                        connection = cls(proxy.host, proxy.port, timeout=35)
+                        headers = {key: value for key, value in self.headers.items()
+                                   if key.lower() in ('authorization', 'content-type', 'accept')}
+                        connection.request('POST', self.path, body=body, headers=headers)
+                        response = connection.getresponse()
+                        status = response.status
+                        content_type = response.getheader('Content-Type', 'application/json')
+                        payload = response.read(128 * 1024 + 1)
                 except Exception:
                     pass
                 finally:
@@ -109,7 +134,15 @@ class CountingProxy:
     @property
     def url(self):
         path = urllib.parse.urlsplit(self.upstream).path.rstrip('/')
-        return f'http://127.0.0.1:{self.httpd.server_address[1]}{path}'
+        return self.origin + path
+
+    @property
+    def origin(self):
+        return f'http://127.0.0.1:{self.httpd.server_address[1]}'
+
+    @property
+    def path(self):
+        return urllib.parse.urlsplit(self.upstream).path.rstrip('/') + '/chat/completions'
 
     def close(self):
         self.httpd.shutdown()
@@ -229,84 +262,64 @@ def run_live(manifest, report, config):
         endpoint = fixture.endpoint()
         page = fixture.page()
         try:
+            source_root = fixture_root / 'workspace'
+            (source_root / 'src').mkdir(parents=True)
+            (source_root / 'src' / 'live.ts').write_text('export function live() {\n  return { status: 204 }\n}\n', encoding='utf-8')
             events = [
                 {'v': 1, 'session': 'live', 'seq': 1, 'ts': '2024-01-01T00:00:00Z', 'type': 'task.start',
                  'payload': {'title': '真实语义验收', 'goal': '一次生成', 'project': 'isolated'}},
                 {'v': 1, 'session': 'live', 'seq': 2, 'ts': '2024-01-01T00:00:01Z', 'type': 'capability.intent',
                  'payload': {'id': 'cap', 'title': '能力'}},
                 {'v': 1, 'session': 'live', 'seq': 3, 'ts': '2024-01-01T00:00:02Z', 'type': 'api.expose',
-                 'payload': {'id': 'api', 'capabilityId': 'cap', 'kind': 'http', 'signature': 'GET /live',
-                             'path': 'src/live.ts', 'startLine': 2, 'endLine': 2,
-                             'quote': '真实语义原话', 'context': '隔离上下文'}},
+                 'payload': LIVE_API},
                 {'v': 1, 'session': 'live', 'seq': 4, 'ts': '2024-01-01T00:00:03Z', 'type': 'file.change',
                  'payload': {'id': 'file', 'capabilityId': 'cap', 'path': 'src/live.ts', 'action': 'create',
                              'stats': {'add': 1, 'del': 0}}},
-                {'v': 1, 'session': 'live', 'seq': 5, 'ts': '2024-01-01T00:00:04Z', 'type': 'task.done',
+                {'v': 1, 'session': 'live', 'seq': 5, 'ts': '2024-01-01T00:00:04Z', 'type': 'task.workspace',
+                 'payload': {'workspaceRoot': str(source_root)}},
+                {'v': 1, 'session': 'live', 'seq': 6, 'ts': '2024-01-01T00:00:05Z', 'type': 'task.done',
                  'payload': {'summary': '完成'}},
             ]
-            source_root = fixture.root / 'workspace'
-            (source_root / 'src').mkdir(parents=True)
-            (source_root / 'src' / 'live.ts').write_text('export function live() {\n  return { status: 204 }\n}\n', encoding='utf-8')
             if desktop.http_json(endpoint['port'], endpoint['token'], '/v1/events', events) != 200:
                 raise desktop.StepError('event_post_failed')
-            report['prefix_seq'] = 5
+            expected_prefix = events[-1]['seq']
             events_before = gateway_events_bytes(endpoint['port'], endpoint['token'])
             home_task = "[...document.querySelectorAll('main.connection-home > button')].find(x => x.textContent.includes('真实语义验收'))"
             desktop.wait_for(lambda: page.evaluate(f'Boolean({home_task})'), fixture.job.process, 45)
             desktop.click(page, home_task)
             workbench_task = "[...document.querySelectorAll('aside.task-list button.task')].find(x => x.textContent.includes('真实语义验收'))"
-            desktop.wait_for(lambda: page.evaluate(f'({workbench_task})?.textContent.includes("已完成 · 5")'), fixture.job.process, 30)
+            desktop.wait_for(lambda: page.evaluate(f'({workbench_task})?.textContent.includes("已完成 · {expected_prefix}")'), fixture.job.process, 30)
             task_before = page.evaluate(f'({workbench_task})?.textContent')
             desktop.wait_for(lambda: len(desktop.graph(page)['edges']) == 3, fixture.job.process, 30)
             desktop.click(page, "document.querySelector('[data-node-id=api]')")
-            desktop.click(page, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
-            drawer = 'document.querySelector(`[aria-label="节点解读"]`)'
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer})'), fixture.job.process, 20)
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("准备解读"))'), fixture.job.process, 20)
-            for selector, value in [('input', str(source_root)), ('textarea', '依据源码，这个接口返回哪个状态码？')]:
-                page.evaluate(f"""(() => {{
-                    const field = {drawer}.querySelector({json.dumps(selector)});
-                    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, {json.dumps(value)});
-                    field.dispatchEvent(new Event('input', {{bubbles:true}}));
-                }})()""")
-            desktop.click(page, f"[...{drawer}.querySelectorAll('button')].find(x => x.textContent.trim() === '准备解读')")
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("发送预览"))'), fixture.job.process, 20)
-            preview_text = page.evaluate(f'{drawer}.innerText')
-            preview_payload = page.evaluate(f'JSON.parse({drawer}.querySelector(".insight-preview details:last-of-type pre").textContent)')
-            if not isinstance(preview_payload, dict) or not isinstance(preview_payload.get('events'), list) or not isinstance(preview_payload.get('evidence'), list):
-                raise desktop.StepError('preview_payload_missing')
-            counts = {'events': len(preview_payload['events']), 'evidence': len(preview_payload['evidence'])}
-            expected_counts = {'events': 3, 'evidence': 4}
-            prefix = preview_payload.get('context', {}).get('prefix_seq')
-            expected_prefix = max(event['seq'] for event in events)
-            excerpt = next((item for item in preview_payload['evidence'] if item.get('kind') == 'src'), {})
-            if (counts != expected_counts or prefix != expected_prefix
-                    or f"openai_compatible / {config['model']}" not in preview_text
-                    or excerpt.get('location') != {'path': 'src/live.ts', 'start_line': 2, 'end_line': 2}
-                    or excerpt.get('text') != '  return { status: 204 }'):
-                raise desktop.StepError('preview_scope_mismatch')
-            report['input_counts'] = counts
-            report['prefix_seq'] = prefix
-            report['prompt_version'] = PROMPT_VERSION
+            desktop.click(page, desktop.OPEN_INSIGHT)
+            drawer = desktop.DRAWER
+            facts_panel = f'{drawer} .insight-fact-view:not([hidden]) .insight-facts'
+            agent_panel = f'{drawer} .insight-agent:not([hidden])'
+            desktop.wait_for(lambda: page.evaluate(f'Boolean({desktop.query(facts_panel)})'), fixture.job.process, 20)
+            if desktop.reveal_event_json(page, 3) != events[2]:
+                raise desktop.StepError('committed_event_display_mismatch')
+            desktop.click(page, desktop.named(f'{drawer} [role="tab"]', 'Agent'))
+            desktop.confirm_workspace(page, fixture.job.process, agent_panel, source_root, config['model'], proxy.origin)
+            if proxy.requests:
+                raise desktop.StepError('provider_called_before_chat')
+            turn = desktop.query(f'{agent_panel} .agent-turn')
             started = time.monotonic()
-            desktop.click(page, f"[...{drawer}.querySelectorAll('button')].find(x => x.textContent.trim() === '发送并生成')")
-            desktop.wait_for(lambda: page.evaluate(f'Boolean({drawer}?.innerText.includes("AI 解读 · ")) || Boolean({drawer}?.querySelector("[role=alert]"))'),
+            desktop.send_chat(page, fixture.job.process, LIVE_QUESTION)
+            desktop.wait_for(lambda: page.evaluate(f'Boolean({turn}?.querySelector(".agent-answer, .agent-error"))'),
                              fixture.job.process, 45)
-            text = page.evaluate(f'{drawer}.innerText')
-            categories = {
-                '服务未授权，请检查配置。': 'unauthorized', '服务请求受限，请稍后重试。': 'rate_limited',
-                '请求超时，请重试。': 'timeout', '无法连接 AI 服务，请重试。': 'transport',
-                'AI 服务暂不可用，请重试。': 'provider_unavailable', '服务返回格式不兼容，请更换兼容模型后重试。': 'invalid_output',
-                '解读引用无效，请重新生成。': 'invalid_reference', '现有事件和源码不足以回答这个问题。': 'insufficient_evidence',
-            }
-            category = next((value for message, value in categories.items() if message in text), None)
             elapsed = time.monotonic() - started
             requests = list(proxy.requests)
             report['request_count'] = len(requests)
-            report['checks']['config_accepted'] = 'passed' if len(requests) == 1 else 'failed'
-            report['checks']['single_request'] = 'passed' if len(requests) == 1 else 'failed'
-            report['checks']['no_retry'] = 'passed' if len(requests) == 1 else 'failed'
-            report['checks']['timeout_30s'] = 'passed' if len(requests) == 1 and requests[0]['status'] is not None and elapsed <= 35 else 'failed'
+            first_request = requests[0] if requests else {}
+            scope = first_request.get('scope')
+            if scope:
+                report.update(scope)
+            report['checks']['config_accepted'] = 'passed' if first_request.get('forwarded') else 'failed'
+            one_request = len(requests) == 1 and first_request.get('forwarded')
+            report['checks']['single_request'] = 'passed' if one_request else 'failed'
+            report['checks']['no_retry'] = 'passed' if one_request else 'failed'
+            report['checks']['timeout_30s'] = 'passed' if one_request and first_request['status'] is not None and elapsed <= 35 else 'failed'
             try:
                 events_after = gateway_events_bytes(endpoint['port'], endpoint['token'])
                 report['checks']['facts_unchanged'] = 'passed' if events_after == events_before else 'failed'
@@ -314,40 +327,52 @@ def run_live(manifest, report, config):
                 report['checks']['facts_unchanged'] = 'failed'
             task_after = page.evaluate(f'({workbench_task})?.textContent')
             report['checks']['task_state_unchanged'] = 'passed' if task_after == task_before else 'failed'
-            if 'AI 解读 · ' in text:
-                report['result_category'] = 'passed'
-                expected_header = f"AI 解读 · openai_compatible/{config['model']} · 前缀 {report['prefix_seq']}"
-                report['desktop_display'] = expected_header in text
-                citation_selector = f'[...{drawer}.querySelectorAll(".insight-result summary")].find(x => x.textContent.trim() === "src/live.ts:2")'
-                citation = page.evaluate(f'Boolean({citation_selector})')
+            turns = desktop.agent_turns(page, endpoint['store_id'], 'live')
+            if len(turns) != 1 or turns[0]['user'] != LIVE_QUESTION:
+                raise desktop.StepError('agent_turn_missing')
+            context = turns[0]['context']
+            report['prefix_seq'] = context['prefixSeq']
+            if context != {'storeId': endpoint['store_id'], 'sessionId': 'live', 'nodeId': 'api', 'prefixSeq': expected_prefix}:
+                raise desktop.StepError('agent_turn_scope_mismatch')
+            if turns[0]['status'] == 'done':
+                answer = page.evaluate(f'{turn}.querySelector(".agent-answer")?.textContent')
+                report['desktop_display'] = bool(answer and 'GET /live' in answer)
+                citation = desktop.named(f'{agent_panel} .agent-reference button', '事件 #3')
                 revealed = False
-                if citation:
-                    desktop.click(page, citation_selector)
+                if page.evaluate(f'Boolean({citation})'):
+                    desktop.click(page, citation)
                     try:
-                        revealed = bool(desktop.wait_for(
-                            lambda: page.evaluate(f'Boolean({drawer}.querySelector(".insight-result details[open] pre")?.textContent.includes("return {{ status: 204 }}"))'),
-                            fixture.job.process, 20))
+                        desktop.wait_for(lambda: page.evaluate(f'Boolean({desktop.query(facts_panel)})'), fixture.job.process, 20)
+                        revealed = desktop.reveal_event_json(page, 3) == events[2]
                     except desktop.StepError:
-                        revealed = False
-                report['citations_valid'] = bool(revealed)
+                        pass
+                report['citations_valid'] = revealed
                 report['checks']['citations_same_prefix'] = 'passed' if revealed else 'failed'
-                if not report['desktop_display'] or not revealed:
-                    report['result_category'] = 'invalid_output'
-            elif category:
-                report['result_category'] = category
-                report['desktop_display'] = True
-                report['checks']['citations_same_prefix'] = 'not_run'
+                report['result_category'] = 'passed' if report['desktop_display'] and revealed else 'invalid_output'
             else:
-                report['result_category'] = 'invalid_output'
-                report['desktop_display'] = False
+                status = first_request.get('status')
+                error = turns[0].get('error')
+                if not one_request:
+                    category = 'invalid_output'
+                elif status in (401, 403):
+                    category = 'unauthorized'
+                elif status == 429:
+                    category = 'rate_limited'
+                elif status and 500 <= status <= 599:
+                    category = 'provider_unavailable'
+                else:
+                    category = error if error in ('timeout', 'transport', 'invalid_output') else 'invalid_output'
+                report['result_category'] = category
+                report['desktop_display'] = bool(page.evaluate(f'{turn}?.querySelector(".agent-error")?.textContent'))
             report['provider'] = 'openai_compatible'
             report['model'] = config['model']
             report['endpoint_origin'] = config['endpoint_origin']
             report['limitations'] = list(report['limitations']) + [
-                'timeout_30s observes completion within 35s, not the client 30s timer',
+                'timeout_30s observes UI completion within 35s',
                 'single_request and no_retry share the same relay count',
+                'The live question uses a committed event; source tool rounds are covered by the desktop mock fixture.',
             ]
-            page.evaluate(f'{drawer}.querySelector(`[aria-label="关闭解读"]`).click()')
+            desktop.click(page, desktop.query(f'{drawer} [aria-label="关闭解读"]'))
         finally:
             page.close()
         fixture.close()

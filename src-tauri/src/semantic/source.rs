@@ -1,3 +1,4 @@
+pub(super) mod worktree;
 use std::{collections::HashSet, fs::{self, File}, io::Read, path::{Component, Path, PathBuf}};
 
 use super::{snapshot::event_node, types::{EvidenceKind, SemanticError, SemanticEvidence, SemanticInput, SourceLocation, SourceNote}};
@@ -113,7 +114,7 @@ fn opened_in_workspace(file: &File, root: &Path) -> bool {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn opened_in_workspace(_file: &File, _root: &Path) -> bool { true }
+fn opened_in_workspace(_file: &File, _root: &Path) -> bool { false }
 
 pub(super) fn collect(input: &mut SemanticInput, workspace: Option<&str>) -> Result<Vec<SourceNote>, SemanticError> {
     let workspace = workspace.map(Path::new).map(Workspace::open).transpose()?;

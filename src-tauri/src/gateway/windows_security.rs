@@ -2699,7 +2699,9 @@ mod locked_store_tests {
         let result = super::super::store::Store::open_with_postcheck(&path, || Err(std::io::Error::new(std::io::ErrorKind::Other, "injected postcheck failure")));
         assert!(result.is_err());
         let conn = rusqlite::Connection::open(&path).unwrap();
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap(); assert_eq!(version, 2); drop(conn);
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, crate::gateway::store::SCHEMA_VERSION);
+        drop(conn);
         let reopened = lock.open_store().unwrap();
         assert_eq!(reopened.store.store_id(), id);
         assert_eq!(reopened.store.events("legacy", 0, 10).unwrap(), history);

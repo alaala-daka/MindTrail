@@ -35,7 +35,12 @@ try {
   const { thread } = await call('thread/start', { ephemeral: true, cwd: fixture, approvalPolicy: 'never', sandbox: 'read-only' })
   const threadId = thread.id
   const inventory = await call('mcpServerStatus/list', { threadId, serverName: 'fixture' })
-  if (Object.keys(inventory.data.find(s => s.name === 'fixture')?.tools ?? {}).length !== 7) throw Error('expected seven fixture tools')
+  const expectedTools = [
+    'trace_api', 'trace_call', 'trace_done', 'trace_file', 'trace_intent',
+    'trace_task_done', 'trace_task_start', 'trace_workspace',
+  ]
+  const discoveredTools = Object.keys(inventory.data.find(s => s.name === 'fixture')?.tools ?? {}).sort()
+  if (JSON.stringify(discoveredTools) !== JSON.stringify(expectedTools)) throw Error('unexpected fixture tool inventory')
   const result = await call('mcpServer/tool/call', { threadId, server: 'fixture', tool: 'trace_task_start',
     arguments: { session: 'preflight', operation_id: 'first', title: 'T', goal: 'G', project: 'P' } })
   if (result.structuredContent?.status !== 'committed') throw Error('missing committed receipt')

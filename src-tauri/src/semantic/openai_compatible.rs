@@ -32,25 +32,34 @@ pub(crate) fn from_environment() -> Result<Option<ProviderConfig>, SemanticError
     from_values(base.as_deref(), model.as_deref(), key.as_deref(), allow_loopback)
 }
 
+impl OpenAiCompatible {
+    async fn completion(&self, body:Value)->Result<Value,SemanticError>{
+    let body = serde_json::to_vec(&body).map_err(|_| SemanticError::InvalidContext)?;
+    if body.len() > 512*1024 { return Err(SemanticError::InputTooLarge); }
+    let mut response = self.client.post(self.endpoint.clone()).bearer_auth(&self.key).header(reqwest::header::CONTENT_TYPE,"application/json").body(body).send().await.map_err(|e| if e.is_timeout() { SemanticError::Timeout } else { SemanticError::Transport })?;
+    match response.status().as_u16() { 200..=299 => {}, 401|403 => return Err(SemanticError::Unauthorized), 429 => return Err(SemanticError::RateLimited), 500..=599 => return Err(SemanticError::ProviderUnavailable), _ => return Err(SemanticError::Transport) }
+    if response.content_length().is_some_and(|n| n > 128*1024) { return Err(SemanticError::InvalidOutput); }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| if e.is_timeout() { SemanticError::Timeout } else { SemanticError::Transport })? {
+        if bytes.len().saturating_add(chunk.len()) > 128*1024 { return Err(SemanticError::InvalidOutput); }
+        bytes.extend_from_slice(&chunk);
+    }
+    let value = crate::protocol::raw::parse_strict_value(&bytes, 128*1024).map_err(|_| SemanticError::InvalidOutput)?;
+    let choices = value.get("choices").and_then(Value::as_array).ok_or(SemanticError::InvalidOutput)?;
+    if choices.len() != 1 { return Err(SemanticError::InvalidOutput); }
+    Ok(choices[0].clone())
+
+    }
+}
 impl SemanticProvider for OpenAiCompatible {
+    fn tool_round<'a>(&'a self,messages:&'a [Value],tools:&'a Value)->Pin<Box<dyn Future<Output=Result<Value,SemanticError>>+Send+'a>>{
+        Box::pin(async move { self.completion(json!({"model":self.model,"stream":false,"messages":messages,"tools":tools,"tool_choice":"auto"})).await })
+    }
     fn generate<'a>(&'a self, input: &'a SemanticInput) -> Pin<Box<dyn Future<Output=Result<String, SemanticError>> + Send + 'a>> {
         Box::pin(async move {
             let data = serde_json::to_string(input).map_err(|_| SemanticError::InvalidContext)?;
             let body = json!({"model":self.model,"stream":false,"response_format":{"type":"json_object"},"messages":[{"role":"system","content":SYSTEM},{"role":"user","content":data}]});
-            let body = serde_json::to_vec(&body).map_err(|_| SemanticError::InvalidContext)?;
-            if body.len() > 512*1024 { return Err(SemanticError::InputTooLarge); }
-            let mut response = self.client.post(self.endpoint.clone()).bearer_auth(&self.key).header(reqwest::header::CONTENT_TYPE,"application/json").body(body).send().await.map_err(|e| if e.is_timeout() { SemanticError::Timeout } else { SemanticError::Transport })?;
-            match response.status().as_u16() { 200..=299 => {}, 401|403 => return Err(SemanticError::Unauthorized), 429 => return Err(SemanticError::RateLimited), 500..=599 => return Err(SemanticError::ProviderUnavailable), _ => return Err(SemanticError::Transport) }
-            if response.content_length().is_some_and(|n| n > 128*1024) { return Err(SemanticError::InvalidOutput); }
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(|e| if e.is_timeout() { SemanticError::Timeout } else { SemanticError::Transport })? {
-                if bytes.len().saturating_add(chunk.len()) > 128*1024 { return Err(SemanticError::InvalidOutput); }
-                bytes.extend_from_slice(&chunk);
-            }
-            let value = crate::protocol::raw::parse_strict_value(&bytes, 128*1024).map_err(|_| SemanticError::InvalidOutput)?;
-            let choices = value.get("choices").and_then(Value::as_array).ok_or(SemanticError::InvalidOutput)?;
-            if choices.len() != 1 { return Err(SemanticError::InvalidOutput); }
-            let choice = &choices[0];
+            let choice = self.completion(body).await?;
             if choice.get("finish_reason").and_then(Value::as_str) != Some("stop") { return Err(SemanticError::InvalidOutput); }
             let message = choice.get("message").and_then(Value::as_object).ok_or(SemanticError::InvalidOutput)?;
             if message.get("role").and_then(Value::as_str) != Some("assistant") || message.get("tool_calls").is_some_and(|v| !v.is_null()) || message.get("function_call").is_some_and(|v| !v.is_null()) || message.get("refusal").is_some_and(|v| !v.is_null()) { return Err(SemanticError::InvalidOutput); }
@@ -259,6 +268,57 @@ mod tests {
             assert!(started.await.unwrap()); service.cancel("cancel-test").unwrap();
             assert!(matches!(task.await.unwrap(),Err(SemanticError::Cancelled)));
             assert!(closed.await.unwrap()); server.await.unwrap();
+        });
+    }
+    #[test]
+    fn agent_cancel_drops_active_tls_response_body() {
+        runtime().block_on(async {
+            let fixture=crate::semantic::agent::tests::Fixture::new();
+            let (endpoint,started,closed,server)=tls_fixture(true).await;
+            let provider=OpenAiCompatible{client:test_ca_client(),endpoint:Url::parse(&endpoint).unwrap(),model:"fixture".into(),key:"synthetic".into()};
+            fixture.agent.configure(Some(ProviderConfig{provider:"test".into(),model:"fixture".into(),origin:"https://test.invalid".into(),endpoint,epoch:1,implementation:Arc::new(provider)}));
+            fixture.bind().await;
+            let agent=fixture.agent.clone();let db=fixture.db.clone();let ctx=fixture.ctx.clone();
+            let request=tokio::spawn(async move{agent.send(&db,ctx,"tls".into(),"实现？".into()).await});
+            assert!(tokio::time::timeout(Duration::from_secs(5),started).await.unwrap().unwrap());
+            fixture.agent.cancel(fixture.ctx.clone(),"tls".into()).unwrap();
+            assert_eq!(request.await.unwrap().unwrap().status,crate::semantic::agent_types::TurnStatus::Cancelled);
+            assert!(closed.await.unwrap());server.await.unwrap();
+        });
+    }
+    #[test]
+    fn agent_http_sends_only_scoped_tool_results_and_ids(){
+        runtime().block_on(async {
+            let fixture=crate::semantic::agent::tests::Fixture::new();
+            let root=fixture.root.to_str().unwrap().to_string();
+            let external=fixture.root.with_extension("outside");
+            std::fs::write(&external,"outside-secret-271").unwrap();
+            let outside=format!("../{}",external.file_name().unwrap().to_str().unwrap());
+            let app=Router::new().route("/v1/chat/completions",post(move |body:Bytes|{
+                let root=root.clone();let outside=outside.clone();async move{
+                    let body:Value=serde_json::from_slice(&body).unwrap();
+                    assert_eq!(body["tools"].as_array().unwrap().len(),3);
+                    let m=body["messages"].as_array().unwrap();
+                    let first=&m[1]["content"].as_str().unwrap();
+                    assert!(!first.contains("unique fixture implementation")&&!first.contains(&root));
+                    assert!(!body.to_string().contains("outside-secret-271"));
+                    let choice=if m.len()==2{
+                        let call=|id:&str,p:&str|json!({"id":id,"type":"function","function":{"name":"read_source","arguments":json!({"path":p,"startLine":1,"endLine":2}).to_string()}});
+                        json!({"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[call("outside",&outside),call("read","route.rs")]}})
+                    }else{
+                        assert_eq!(m[2]["tool_calls"][1]["id"],"read");assert_eq!(m[3]["tool_call_id"],"outside");assert!(m[3]["content"].as_str().unwrap().contains("source_unavailable"));
+                        assert_eq!(m[4]["tool_call_id"],"read");
+                        let data:Value=serde_json::from_str(m[4]["content"].as_str().unwrap()).unwrap();assert_eq!(data["text"],"unique fixture implementation\nline two");
+                        json!({"finish_reason":"stop","message":{"role":"assistant","content":json!({"text":"结果","referenceIds":[data["referenceId"]]}).to_string()}})
+                    };axum::Json(json!({"choices":[choice]}))
+                }
+            }));
+            let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr=listener.local_addr().unwrap();let server=tokio::spawn(async move{let _=axum::serve(listener,app).await;});
+            fixture.agent.configure(Some(parse_config(&format!("http://{addr}/v1"),"fixture","synthetic",true).unwrap()));fixture.bind().await;
+            let t=fixture.agent.send(&fixture.db,fixture.ctx.clone(),"http".into(),"实现？".into()).await.unwrap();
+            assert_eq!(t.status,crate::semantic::agent_types::TurnStatus::Done);assert_eq!(t.references.len(),1);
+            server.abort();std::fs::remove_file(external).unwrap();
         });
     }
 }
