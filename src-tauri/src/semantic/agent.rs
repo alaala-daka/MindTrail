@@ -597,6 +597,37 @@ impl AgentService {
             Err(error) => finish(Err(error)),
         }
     }
+    pub async fn event_source(&self, db: &DesktopState, task: TaskKey,
+        seq: u64) -> AgentResult<OpenReference> {
+        let reader = reader(db, &task)?;
+        let key = task.clone();
+        let location = reader.insight(move |store| {
+            store.insight_tx(&key, false, |tx, last| {
+                Store::insight_event_location(&tx, &key.session_id, seq, last)
+            })
+        }).await?;
+        let Some(location) = location else { return Ok(OpenReference::Unavailable); };
+        let Some(binding) = self.binding(&task).await else {
+            return Ok(OpenReference::WorkspaceRequired);
+        };
+        let tree = binding.tree.clone();
+        let permit = self.workers.clone().acquire_owned().await.map_err(|_| "busy")?;
+        let read = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            tree.read(&location)
+        }).await.map_err(|_| "source_unavailable")?;
+        db.with_current_store(&task.store_id, || {
+            if self.lock().bindings.get(&task).is_none_or(|current|
+                current.revision != binding.revision) {
+                return Ok(OpenReference::WorkspaceRequired);
+            }
+            match read {
+                Ok((text, location)) => Ok(OpenReference::Source { location, text }),
+                Err(_) => Ok(OpenReference::Unavailable),
+            }
+        })
+    }
+
     pub async fn reference(&self, db: &DesktopState, task: TaskKey,
         owner: Owner, id: String) -> AgentResult<OpenReference> {
         let r = reader(db, &task)?;
@@ -795,6 +826,28 @@ pub(super) mod tests {
     }
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap()
+    }
+
+    #[test]
+    fn committed_event_source_uses_bound_workspace_without_model_analysis() {
+        runtime().block_on(async {
+            let f = Fixture::new();
+            f.push(3, "api.expose", json!({
+                "id": "api-a", "kind": "fn", "signature": "A()",
+                "path": "route.rs", "startLine": 2
+            }));
+            assert!(matches!(f.agent.event_source(&f.db, f.ctx.task(), 3).await.unwrap(),
+                OpenReference::WorkspaceRequired));
+            f.config();
+            f.bind().await;
+            assert!(matches!(f.agent.event_source(&f.db, f.ctx.task(), 2).await.unwrap(),
+                OpenReference::Unavailable));
+            assert!(matches!(f.agent.event_source(&f.db, f.ctx.task(), 3).await.unwrap(),
+                OpenReference::Source { location, text }
+                    if location.start_line == 2 && location.end_line == 2 && text == "line two"));
+            assert_eq!(f.agent.event_source(&f.db, f.ctx.task(), 4).await.err(), Some("invalid_context"));
+            assert!(f.model.messages.lock().unwrap().is_empty());
+        });
     }
 
     #[test]

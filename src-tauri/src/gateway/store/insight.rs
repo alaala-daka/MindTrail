@@ -45,6 +45,26 @@ impl Store {
                     }).transpose()
     }
 
+    pub(crate) fn insight_event_location(tx: &Transaction<'_>, session: &str,
+        seq: u64, last: u64) -> AgentResult<Option<Location>> {
+        if seq == 0 || seq > last { return Err("invalid_context"); }
+        let snap = snapshot(tx, session).map_err(unavailable)?.ok_or("invalid_context")?;
+        let json: String = tx.query_row(
+            "SELECT event_json FROM events WHERE session=?1 AND seq=?2",
+            params![session, seq], |row| row.get(0),
+        ).map_err(unavailable)?;
+        let event = trusted(&snap, &json, seq, last)?;
+        let payload = &event["payload"];
+        if payload["action"] == "delete" { return Ok(None); }
+        let location = payload["path"].as_str().zip(payload["startLine"].as_u64())
+            .map(|(path, start_line)| Location {
+                path: path.to_owned(),
+                start_line,
+                end_line: payload["endLine"].as_u64().unwrap_or(start_line),
+            });
+        Ok(location)
+    }
+
     pub(crate) fn insight_events(tx: &Transaction<'_>, ctx: &AgentContext,
         prefix: u64, last: u64) -> AgentResult<Vec<Value>> {
         if prefix == 0 || prefix > last { return Err("invalid_context"); }

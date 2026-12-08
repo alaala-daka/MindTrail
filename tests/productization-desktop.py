@@ -554,7 +554,7 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             if '桌面证据原话' not in facts or '桌面隔离上下文' not in facts:
                 raise StepError('facts_missing')
             click(page, OPEN_INSIGHT)
-            facts_panel = f'{DRAWER} .insight-facts:not([hidden])'
+            facts_panel = f'{DRAWER} .insight-fact-view:not([hidden]) .insight-facts'
             wait_for(lambda: page.evaluate(f'Boolean({query(facts_panel)})'), first.job.process, 20)
             if (page.evaluate(f'Array.from(document.querySelectorAll("{facts_panel} .event-card"), el => Number(el.dataset.eventSeq))') != [3, 4, 5]
                     or page.evaluate(f'{query(f"{facts_panel} .event-toggle[aria-expanded=true]")}?.closest("article")?.dataset.eventSeq') != '5'
@@ -635,8 +635,9 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             if '桌面分析确认返回 204。' not in result or provider.request_count != 2:
                 raise StepError('mock_analysis_missing')
             click(page2, named(f'{analysis_details} .agent-reference button', 'src/desktop.ts · 2–2 行'))
-            wait_for(lambda: page2.evaluate(f'{query(f"{analysis_details} .agent-reference pre")}?.textContent.includes("return {{ status: 204 }}")'),
+            wait_for(lambda: page2.evaluate(f'{query(f"{DRAWER} .source-preview pre")}?.textContent.includes("return {{ status: 204 }}")'),
                      second.job.process, 20)
+            click(page2, query(f'{DRAWER} [aria-label="关闭源码引用"]'))
             click(page2, named(f'{analysis_details} .agent-reference button', '事件 #3'))
             api_toggle = query(f'{facts_panel} .event-card[data-event-seq="3"] .event-toggle')
             wait_for(lambda: page2.evaluate(f'{api_toggle}?.getAttribute("aria-expanded") === "true"'),
@@ -650,7 +651,7 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             click(page2, query('[data-node-id=file]'))
             send_chat(page2, second.job.process, '停止这轮')
             wait_for(lambda: provider.request_count == 3, second.job.process, 20)
-            click(page2, named(f'{agent_panel} .agent-turn button', '停止'))
+            click(page2, named(f'{agent_panel} .agent-message-form button', '停止'))
             wait_for(lambda: page2.evaluate(f'{query(f"{agent_panel} .agent-turn")}?.innerText.includes("已停止。")'), second.job.process, 20)
             provider.release_reply['停止这轮'].set()
             send_chat(page2, second.job.process, '切回任务后读取这轮')

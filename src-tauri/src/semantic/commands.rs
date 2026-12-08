@@ -69,6 +69,12 @@ pub(crate) async fn read_agent_reference(window:tauri::WebviewWindow,state:tauri
 }
 
 #[tauri::command]
+pub(crate) async fn read_event_source(window: tauri::WebviewWindow, state: tauri::State<'_, Arc<DesktopState>>, service: tauri::State<'_, Arc<SemanticService>>, task: TaskKey, seq: u64) -> AgentResult<OpenReference> {
+    require_main(window.label()).map_err(|_| "invalid_context")?;
+    service.agent.event_source(&state, task, seq).await
+}
+
+#[tauri::command]
 pub(crate) async fn cancel_agent_request(window:tauri::WebviewWindow,service:tauri::State<'_,Arc<SemanticService>>,context:AgentContext,request_id:String)->AgentResult<()>{
     require_main(window.label()).map_err(|_|"invalid_context")?;
     // The agent lock is held across the SQLite commit, so waiting for it must not run on the main thread.

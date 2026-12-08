@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { TrailEvent } from '../domain/events'
 import type { SessionProjection } from '../domain/project'
-import { agentError, agentErrorText, workspaceCandidate, type AgentReference, type OpenedReference, type ReferenceOwner, type TaskKey } from './agentClient'
+import { agentError, agentErrorText, workspaceCandidate, type AgentReference, type OpenedReference, type ReferenceOwner, type SourceLocation, type TaskKey } from './agentClient'
 import type { InsightAgent, InsightInput } from './useInsightAgent'
 
 export type TaskAgentProps = {
@@ -51,9 +51,10 @@ export type ReferenceProps = {
   agent: TaskAgentProps
   events: readonly TrailEvent[]
   onRevealEvent: (seq: number) => boolean
+  onOpenSource?: (location: SourceLocation, trigger: HTMLButtonElement, load: () => Promise<OpenedReference>) => void
 }
 
-function ReferenceButton({ reference, owner, agent, events, onRevealEvent }: ReferenceProps & { reference: AgentReference; owner: ReferenceOwner }) {
+function ReferenceButton({ reference, owner, agent, events, onRevealEvent, onOpenSource }: ReferenceProps & { reference: AgentReference; owner: ReferenceOwner }) {
   const [opened, setOpened] = useState<OpenedReference | null>(null)
   const [active, setActive] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -75,7 +76,10 @@ function ReferenceButton({ reference, owner, agent, events, onRevealEvent }: Ref
   }
   const event = opened?.kind === 'event' ? events.find(item => item.seq === opened.seq && item.session === agent.task.sessionId) : null
   return <div className="agent-reference">
-    <button type="button" aria-expanded={active} disabled={loading} onClick={() => { void open() }} title={location?.path}>{label}</button>
+    <button type="button" aria-expanded={onOpenSource && location ? undefined : active} disabled={loading} onClick={event => {
+      if (onOpenSource && location) onOpenSource(location, event.currentTarget, () => agent.controller.client.readAgentReference(agent.task, owner, reference.id))
+      else void open()
+    }} title={location?.path}>{label}</button>
     {error && <p className="agent-error" role="status">{error}</p>}
     {active && opened?.kind === 'source' && <pre>{opened.text}</pre>}
     {active && event && <pre>{JSON.stringify(event, null, 2)}</pre>}
@@ -99,32 +103,48 @@ export function AgentConversation({ agent, session, drawerNode, events, onReveal
   const view = controller.view(task)
   const nodeId = controller.sendNode(input)
   const nodeTitle = (id: string) => session.nodes.get(id)?.title ?? id
-  const canSend = Boolean(input?.ready && controller.provider?.configured && view.workspace?.confirmed && !view.confirming && !view.turns.some(turn => turn.status === 'running'))
+  const running = view.turns.find(turn => turn.status === 'running')
+  const confirmed = view.workspace?.confirmed
+  const canSend = Boolean(input?.ready && controller.provider?.configured && confirmed && !view.confirming && !running)
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (canSend && nodeId && controller.sendMessage(task, message, nodeId)) setMessage('')
   }
   return <>
-    <WorkspaceConsent agent={agent} session={session} />
+    {confirmed ? <details className="agent-task">
+      <summary><strong>{session.nodes.get('root')?.title ?? '当前任务'}</strong><span>工作区已确认</span></summary>
+      <WorkspaceConsent agent={agent} session={session} />
+    </details> : <WorkspaceConsent agent={agent} session={session} />}
     <div className="agent-turns" aria-label="任务对话">
       {view.turns.length === 0 && <p>可以就当前任务提问，或切换图中的接口后继续追问。</p>}
       {view.turnsError && <p className="agent-error" role="status">{agentErrorText(view.turnsError)} <button type="button" onClick={() => { void controller.loadTurns(task) }}>刷新对话</button></p>}
       {view.turns.map(turn => <article className="agent-turn" key={turn.requestId}>
-        <p className="agent-turn-context">{nodeTitle(turn.context.nodeId)}</p>
-        <p className="agent-question">{turn.user}</p>
-        {turn.status === 'running' ? <p role="status">Agent 正在回答… <button type="button" onClick={() => { void controller.cancelTurn(turn) }}>停止</button></p> : <>
-          {turn.answer && <p className="agent-answer">{turn.answer}</p>}
-          {turn.error && <p className="agent-error" role="status">{agentErrorText(turn.error)} <button type="button" disabled={!canSend || !controller.canRetry(task, turn.context.nodeId)} onClick={() => controller.sendMessage(task, turn.user, turn.context.nodeId)}>重试此问题</button></p>}
-          <AgentReferences agent={agent} events={events} onRevealEvent={onRevealEvent} references={turn.references} owner={{ kind: 'turn', id: turn.requestId }} />
-        </>}
+        <div className="agent-user-message">
+          <p className="agent-question">{turn.user}</p>
+          <p className="agent-turn-context">{nodeTitle(turn.context.nodeId)}</p>
+        </div>
+        <div className="agent-reply">
+          <span className="agent-reply-label">Agent</span>
+          <div className="agent-reply-body">
+            {turn.status === 'running' ? <p role="status">正在回答…</p> : <>
+              {turn.answer && <p className="agent-answer">{turn.answer}</p>}
+              {turn.error && <p className="agent-error" role="status">{agentErrorText(turn.error)} <button type="button" disabled={!canSend || !controller.canRetry(task, turn.context.nodeId)} onClick={() => controller.sendMessage(task, turn.user, turn.context.nodeId)}>重试此问题</button></p>}
+              <AgentReferences agent={agent} events={events} onRevealEvent={onRevealEvent} references={turn.references} owner={{ kind: 'turn', id: turn.requestId }} />
+            </>}
+          </div>
+        </div>
       </article>)}
     </div>
     <form className="agent-message-form" onSubmit={submit}>
       {nodeId && nodeId !== drawerNode && <p>本轮发送到 <strong>{nodeTitle(nodeId)}</strong></p>}
       {!nodeId && <p>选择任务地图中的已上报节点后即可提问。</p>}
       {input && !input.ready && <p role="status">正在补读事件，完成后即可提问。</p>}
-      <label>向任务 Agent 提问<textarea value={message} onChange={event => setMessage(event.target.value)} rows={3} placeholder="输入问题" /></label>
-      <button className="insight-primary" disabled={!canSend || !nodeId || !message.trim() || Array.from(message.trim()).length > 2000}>发送</button>
+      <textarea aria-label="向任务 Agent 提问" value={message} onChange={event => setMessage(event.target.value)} rows={2} placeholder="向 Agent 提问" />
+      <div className="agent-composer-actions">
+        <span>只读</span>
+        {running ? <button type="button" onClick={() => { void controller.cancelTurn(running) }}>停止</button> :
+          <button className="insight-primary" disabled={!canSend || !nodeId || !message.trim() || Array.from(message.trim()).length > 2000}>发送</button>}
+      </div>
       {Array.from(message.trim()).length > 2000 && <p role="status" className="agent-error">问题最多 2,000 个字符。</p>}
     </form>
   </>

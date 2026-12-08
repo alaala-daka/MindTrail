@@ -76,7 +76,7 @@ function completeTurn(requestId: string, stopped = false) {
 mockIPC((cmd, args) => {
   invocations.push({ cmd, data: cmd === 'configure_semantic' ? null : args })
   const data = args as { task?: TaskKey; context?: AgentContext; root?: string; candidateSeq?: number | null;
-    model?: string; requestId?: string; message?: string; fingerprint?: string; referenceId?: string }
+    model?: string; requestId?: string; message?: string; fingerprint?: string; referenceId?: string; seq?: number }
   const { context, requestId } = data ?? {}
   const task = data?.task ?? context
   switch (cmd) {
@@ -114,6 +114,10 @@ mockIPC((cmd, args) => {
       return new Promise<Turn>(resolve => promises.set(requestId!, resolve))
     }
     case 'cancel_agent_request': completeTurn(requestId!, true); return null
+    case 'read_event_source':
+      if (!binding.has(task!.sessionId)) return { kind: 'workspace_required' }
+      if (task!.sessionId === 'a' && data.seq === 33) return { ...file, text: 'const status = 204\nreturn status' }
+      return { kind: 'unavailable' }
     case 'read_agent_reference':
       if (data.referenceId === 'edge') return { kind: 'event', seq: 7 }
       if (data.referenceId === 'beta') return { kind: 'event', seq: 5 }

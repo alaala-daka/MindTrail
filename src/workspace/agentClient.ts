@@ -35,6 +35,7 @@ export type InsightAgentClient = {
   sendAgentTurn(context: AgentContext, requestId: string, message: string): Promise<Turn>
   cancelAgentRequest(context: AgentContext, requestId: string): Promise<void>
   readAgentReference(task: TaskKey, owner: ReferenceOwner, referenceId: string): Promise<OpenedReference>
+  readEventSource(task: TaskKey, seq: number): Promise<OpenedReference>
 }
 
 export const insightAgentClient: InsightAgentClient = {
@@ -49,6 +50,7 @@ export const insightAgentClient: InsightAgentClient = {
   sendAgentTurn: (context, requestId, message) => invoke('send_agent_turn', { context, requestId, message }),
   cancelAgentRequest: (context, requestId) => invoke('cancel_agent_request', { context, requestId }),
   readAgentReference: (task, owner, referenceId) => invoke('read_agent_reference', { task, owner, referenceId }),
+  readEventSource: (task, seq) => invoke('read_event_source', { task, seq }),
 }
 
 export function agentError(error: unknown): string { return error instanceof Error ? error.message : String(error) }

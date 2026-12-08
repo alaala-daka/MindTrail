@@ -22,6 +22,7 @@ def verify_real_drawer(browser, base_url):
     open_api('alpha')
     drawer = page.get_by_label('节点解读')
     fact = page.get_by_role('tabpanel', name='事实')
+    fact_list = fact.locator('.insight-facts')
     card = lambda seq: fact.locator(f'[data-event-seq="{seq}"]')
     toggle = lambda seq: card(seq).locator('.event-toggle')
     expect(toggle(31)).to_have_attribute('aria-expanded', 'true')
@@ -37,11 +38,11 @@ def verify_real_drawer(browser, base_url):
     assert '"seq": 13' in raw and '"ts":' in raw and '"session": "a"' in raw and '"payload":' in raw
     assert '"v": 1' in raw and '"signature": "GET /alpha"' in raw
 
-    fact.evaluate("""panel => {
+    fact_list.evaluate("""panel => {
       const row = panel.querySelector('[data-event-seq="13"]');
       panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top + 7;
     }""")
-    anchor_before = fact.evaluate("""panel => {
+    anchor_before = fact_list.evaluate("""panel => {
       const bounds = panel.getBoundingClientRect();
       const row = [...panel.querySelectorAll('[data-event-card]')].find(row => row.getBoundingClientRect().bottom > bounds.top);
       return [row.dataset.eventSeq, row.getBoundingClientRect().top - bounds.top];
@@ -52,7 +53,7 @@ def verify_real_drawer(browser, base_url):
     order = fact.locator('[data-event-card]').evaluate_all('rows => rows.map(row => Number(row.dataset.eventSeq))')
     assert order.index(9) < order.index(32) < order.index(10)
     assert order.count(32) == 1
-    anchor_after = fact.evaluate("""panel => {
+    anchor_after = fact_list.evaluate("""panel => {
       const bounds = panel.getBoundingClientRect();
       const row = [...panel.querySelectorAll('[data-event-card]')].find(row => row.getBoundingClientRect().bottom > bounds.top);
       return [row.dataset.eventSeq, row.getBoundingClientRect().top - bounds.top];
@@ -91,14 +92,29 @@ def verify_real_drawer(browser, base_url):
     }
     source = card(7).get_by_role('button', name='src/alpha.ts · 4–5 行')
     source.click()
-    expect(card(7).locator('.agent-reference pre')).to_contain_text('return 204')
-    source.click()
+    preview = fact.get_by_role('region', name='源码引用')
+    expect(preview.locator('pre')).to_contain_text('return 204')
+    preview.get_by_role('button', name='关闭源码引用').click()
+    expect(source).to_be_focused()
     page.evaluate('window.insightFixture.changeSource()')
     source.click()
-    expect(card(7).get_by_text('当前源码已更新')).to_be_visible()
+    expect(preview.get_by_text('当前源码已更新')).to_be_visible()
+    preview.get_by_role('button', name='关闭源码引用').click()
     page.evaluate('window.insightFixture.fillEvidence()')
     expect(card(7).get_by_text('已有更新', exact=True)).to_be_visible()
     assert len(requests('analyze_interface')) == 2
+    toggle(33).click()
+    reported = card(33).get_by_role('button', name='src/alpha.ts:4–5')
+    reported.click()
+    expect(preview.locator('pre')).to_contain_text('const status = 204')
+    expect(card(33)).to_have_attribute('data-source-active', 'true')
+    assert requests('read_event_source') == [{'task': {'storeId': 'fixture-db', 'sessionId': 'a'}, 'seq': 33}]
+    assert preview.bounding_box()['x'] > card(33).bounding_box()['x']
+    assert len(requests('analyze_interface')) == 2
+    page.keyboard.press('Escape')
+    expect(preview).to_have_count(0)
+    expect(reported).to_be_focused()
+    expect(toggle(33)).to_have_attribute('aria-expanded', 'true')
 
     page.locator('.canvas button[data-node-id="beta"]').click()
     expect(drawer.locator('.insight-header')).to_contain_text('GET /alpha')
@@ -125,7 +141,7 @@ def verify_real_drawer(browser, base_url):
     agent.get_by_role('button', name='手动输入目录').click()
     agent.get_by_label('本机工作区目录').fill(r'C:\work\other')
     agent.get_by_role('button', name='确认此目录并授权源码').click()
-    expect(agent.get_by_text('已授权')).to_be_visible()
+    expect(agent.get_by_text('工作区已确认')).to_be_visible()
     assert requests('confirm_insight_workspace')[-1] == {
         'task': {'storeId': 'fixture-db', 'sessionId': 'c'}, 'candidateSeq': None, 'root': r'C:\work\other',
     }

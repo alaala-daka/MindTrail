@@ -294,7 +294,7 @@ def run_live(manifest, report, config):
             desktop.click(page, "document.querySelector('[data-node-id=api]')")
             desktop.click(page, desktop.OPEN_INSIGHT)
             drawer = desktop.DRAWER
-            facts_panel = f'{drawer} .insight-facts:not([hidden])'
+            facts_panel = f'{drawer} .insight-fact-view:not([hidden]) .insight-facts'
             agent_panel = f'{drawer} .insight-agent:not([hidden])'
             desktop.wait_for(lambda: page.evaluate(f'Boolean({desktop.query(facts_panel)})'), fixture.job.process, 20)
             if desktop.reveal_event_json(page, 3) != events[2]:

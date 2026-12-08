@@ -52,6 +52,7 @@ function fake() {
     sendAgentTurn: vi.fn(async (context: AgentContext, requestId: string, user: string): Promise<Turn> => ({ context, requestId, user, status: 'done', answer: 'answer', references: [], error: null })),
     cancelAgentRequest: vi.fn(async (_context: AgentContext, _id: string) => {}),
     readAgentReference: vi.fn(async () => ({ kind: 'unavailable' as const })),
+    readEventSource: vi.fn(async () => ({ kind: 'unavailable' as const })),
   } satisfies InsightAgentClient
   return { agent: new InsightAgent(client, () => {}), client }
 }
