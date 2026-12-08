@@ -1,6 +1,48 @@
 use mindtrail_lib::protocol::{decode_append, decode_explicit, MAX_BODY_BYTES};
 const EVENT: &str = r#"{"v":1,"session":"s","seq":1,"ts":"2024-02-29T00:00:00Z","type":"task.done","payload":{}}"#;
 fn batch(event: &str) -> String { format!("[{event}]") }
+
+#[test]
+fn decodes_workspace_fixture_with_original_paths_and_evidence() {
+    let decoded = decode_explicit(include_bytes!("../../protocol/fixtures/v1-workspace-events.json")).unwrap();
+    assert_eq!(
+        decoded.items().iter().map(|event| event.kind()).collect::<Vec<_>>(),
+        ["task.start", "task.workspace", "api.expose", "task.workspace", "task.done"],
+    );
+    assert_eq!(decoded.items()[1].seq(), 2);
+    assert_eq!(decoded.items()[1].payload()["workspaceRoot"], r"C:\开发\订单");
+    assert_eq!(decoded.items()[3].seq(), 4);
+    assert_eq!(decoded.items()[3].payload()["workspaceRoot"], r"C:\开发\订单 服务");
+    assert_eq!(decoded.items()[3].payload()["quote"], "订单服务");
+    assert_eq!(decoded.items()[3].payload()["context"], "使用新的工作区");
+}
+
+#[test]
+fn workspace_root_is_a_nonblank_string_with_no_nul_and_at_most_4096_utf8_bytes() {
+    use serde_json::{Value, json};
+
+    let workspace = |payload: Value| serde_json::to_vec(&json!([{
+        "v": 1, "session": "s", "seq": 2, "ts": "2026-12-07T03:00:00Z",
+        "type": "task.workspace", "payload": payload,
+    }])).unwrap();
+    let max_bytes = format!("{}x", "界".repeat(1365));
+    for root in [&max_bytes, "  relative/订单  "] {
+        let item = workspace(json!({"workspaceRoot": root}));
+        assert_eq!(decode_explicit(&item).unwrap().items()[0].payload()["workspaceRoot"], root);
+    }
+    for payload in [
+        json!({"workspaceRoot": ""}),
+        json!({"workspaceRoot": " \t\u{3000}"}),
+        json!({"workspaceRoot": "x\0y"}),
+        json!({"workspaceRoot": format!("{max_bytes}x")}),
+        json!({"workspaceRoot": null}),
+        json!({"workspace_root": r"C:\开发\订单"}),
+        json!({"workspaceRoot": r"C:\开发\订单", "extra": "value"}),
+    ] {
+        let error = decode_explicit(&workspace(payload)).unwrap_err();
+        assert_eq!((error.code, error.status(), error.index), ("invalid_request", 400, Some(0)));
+    }
+}
 #[test]
 fn explicit_source_range_requires_path_and_ordered_positive_lines() {
     let api = r#"{"v":1,"session":"s","seq":2,"ts":"2024-02-29T00:00:00Z","type":"api.expose","payload":{"id":"a","kind":"fn","signature":"f()","path":"src/api.rs","startLine":3,"endLine":9}}"#;

@@ -1,7 +1,9 @@
 type SourceLocation = { path?: string; startLine?: number; endLine?: number }
+export type TaskWorkspacePayload = { workspaceRoot: string }
 
 export type Payloads = {
   'task.start': { title: string; goal: string; project: string }
+  'task.workspace': TaskWorkspacePayload
   'capability.intent': SourceLocation & { id: string; title: string; summary?: string }
   'capability.done': SourceLocation & { id: string; summary?: string }
   'api.expose': SourceLocation & { id: string; capabilityId?: string; kind: 'http' | 'cli' | 'fn'; signature: string; summary?: string }

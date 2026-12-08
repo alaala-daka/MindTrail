@@ -150,7 +150,7 @@ def check_size(browser, width, height):
       const host=document.createElement('div'); document.body.append(host); const root=createRoot(host);
       const sentinel=document.createElement('button'); document.body.append(sentinel);
       const noop=()=>{};
-      const render=async (scenario,count,focus) => { root.render(R.createElement(FactDrawer,{key:scenario.id,session:projectSession(scenario.events,count),selectedId:scenario.id==='auth'?'login-api':'handler',expanded:true,tab:'diff',focus,onToggle:noop,onTab:noop,onLocate:noop,onOpenInsight:noop})); await new Promise(r=>setTimeout(r,80)); };
+      const render=async (scenario,count,focus) => { root.render(R.createElement(FactDrawer,{key:scenario.id,session:projectSession(scenario.events,count),source:'demo',selectedId:scenario.id==='auth'?'login-api':'handler',expanded:true,tab:'diff',focus,onToggle:noop,onTab:noop,onLocate:noop,onOpenInsight:noop})); await new Promise(r=>setTimeout(r,80)); };
       await render(scenarios[0],3,{requestId:1,kind:'diff',evidenceId:'login-diff'});
       if (host.querySelector('[data-evidence-id=login-diff]')) throw Error('expected pending evidence');
       await render(scenarios[1],8,null); sentinel.focus();

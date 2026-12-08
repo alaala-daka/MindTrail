@@ -9,7 +9,7 @@ button:focus-visible{outline:2px solid #9b8cff;outline-offset:2px}
 .divider{height:20px;border-left:1px solid #303947}
 .badge{font-size:11px;color:#9b8cff;background:#9b8cff1f;padding:4px 7px;border-radius:4px;white-space:nowrap}
 .toolbar{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}
-.topbar-title button,.toolbar button,.facts-header button,.insight-drawer button{background:#1b222d;border:1px solid #303a48;border-radius:5px;padding:6px 10px}
+.topbar-title button,.toolbar button,.facts-header button{background:#1b222d;border:1px solid #303a48;border-radius:5px;padding:6px 10px}
 .topbar-title button:hover,.toolbar button:hover,.facts-header button:hover{background:#293342}
 .segmented{display:flex}
 .segmented button{border-radius:0}
@@ -79,10 +79,6 @@ button:focus-visible{outline:2px solid #9b8cff;outline-offset:2px}
 .fact-tabs button{background:none;border:0;border-bottom:2px solid transparent;color:#a1adbb;padding:9px 14px;white-space:nowrap}
 .fact-tabs button[aria-pressed=true]{color:#b2a7ff;border-bottom-color:#9b8cff}
 .facts-content{overflow:auto;padding:18px;color:#95a1af}
-.insight-drawer{flex:0 0 428px;display:flex;flex-direction:column;min-height:0;background:#151b24;border-left:1px solid #302a48}
-.insight-drawer header{display:flex;justify-content:space-between;padding:14px;color:#b3a7ff}
-.insight-content{overflow:auto;padding:18px}
-@media(max-width:1180px){.insight-drawer{position:absolute;inset:0 0 0 auto;width:428px;z-index:10}}
 @media(max-width:800px){.topbar{gap:6px;padding:0 8px}
 .brand{font-size:12px}
 .task-list{flex-basis:150px}

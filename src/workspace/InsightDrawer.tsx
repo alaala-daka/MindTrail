@@ -1,19 +1,22 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Component, createRef, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sampleInsights } from '../demo/insights'
 import type { CitationRef, DataSource } from '../domain/insights'
+import type { TrailEvent } from '../domain/events'
 import type { SessionProjection, TrailNode } from '../domain/project'
 import { getNodeEvidence, resolveCitation } from './evidence'
-import { semanticClient as defaultClient, type SemanticClient } from './semantic'
-import { ReadOnlyInsight } from './ReadOnlyInsight'
+import { agentErrorText, workspaceCandidate } from './agentClient'
+import { AgentConversation, AgentReferences, WorkspaceConsent, type TaskAgentProps } from './InsightAgentPanel'
+import { interfaceFacts, type FactCard } from './interfaceFacts'
+import type { InterfaceAgentState } from './useInsightAgent'
 import './insight-drawer.css'
 
 export type InsightDrawerProps = {
   session: SessionProjection
   source: DataSource
   storeId?: string
-  semanticClient?: SemanticClient
-  workspaceRoot?: string
-  onWorkspaceRootChange?: (value: string) => void
+  events?: readonly TrailEvent[]
+  agent?: TaskAgentProps
+  settingsOpen?: boolean
   nodeId: string | null
   openSeq: number
   onClose: () => void
@@ -53,13 +56,152 @@ function FactList({ session, node, source, onLocateNode }: { session: SessionPro
   </>
 }
 
-export function InsightDrawer({ session, source, storeId, semanticClient = defaultClient, workspaceRoot, onWorkspaceRootChange, nodeId, openSeq, onClose, onLocateNode, onRevealEvidence }: InsightDrawerProps) {
+function eventFields(event: TrailEvent): Array<[string, string]> {
+  const fields: Array<[string, string]> = []
+  function add(label: string, value: string | undefined) { if (value) fields.push([label, value]) }
+  switch (event.type) {
+    case 'api.expose':
+      add('接口签名', event.payload.signature)
+      add('接口类型', event.payload.kind)
+      add('用途', event.payload.summary)
+      break
+    case 'file.change':
+      add('文件', event.payload.path)
+      add('变更', { create: '新增', modify: '修改', delete: '删除' }[event.payload.action])
+      add('用途', event.payload.purpose)
+      add('行数变化', `+${event.payload.stats.add} / −${event.payload.stats.del}`)
+      break
+    case 'call.edge':
+      add('调用关系', `${event.payload.from} → ${event.payload.to}`)
+      add('关系类型', event.payload.kind === 'calls' ? '调用' : '导入')
+      break
+    case 'capability.intent':
+      add('能力', event.payload.title)
+      add('说明', event.payload.summary)
+      break
+    case 'capability.done':
+      add('完成能力', event.payload.id)
+      add('说明', event.payload.summary)
+      break
+    case 'task.start':
+      add('任务', event.payload.title)
+      add('目标', event.payload.goal)
+      add('项目', event.payload.project)
+      break
+    case 'task.workspace':
+      add('上报目录', event.payload.workspaceRoot)
+      break
+    case 'task.done':
+      add('任务完成', event.payload.summary ?? '已完成')
+      break
+  }
+  const payload = event.payload
+  if ('path' in payload && event.type !== 'file.change') add('源码位置', payload.path)
+  if ('startLine' in payload && payload.startLine) {
+    add('源码行', payload.endLine ? `${payload.startLine}–${payload.endLine}` : String(payload.startLine))
+  }
+  add('上报原话', payload.quote)
+  add('上下文', payload.context)
+  return fields
+}
+
+type Anchor = { id: string; offset: number }
+class FactScroll extends Component<{ children: ReactNode; id: string; labelledBy: string; hidden: boolean }> {
+  private viewport = createRef<HTMLDivElement>()
+
+  getSnapshotBeforeUpdate(): Anchor | null {
+    const viewport = this.viewport.current
+    if (!viewport || viewport.hidden) return null
+    const bounds = viewport.getBoundingClientRect()
+    for (const row of viewport.querySelectorAll<HTMLElement>('[data-event-card]')) {
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) continue
+      return { id: row.dataset.eventCard!, offset: rect.top - bounds.top }
+    }
+    return null
+  }
+
+  componentDidUpdate(_previous: Readonly<FactScroll['props']>, _state: unknown, anchor: Anchor | null) {
+    const viewport = this.viewport.current
+    if (!viewport || viewport.hidden || !anchor) return
+    const row = [...viewport.querySelectorAll<HTMLElement>('[data-event-card]')].find(element => element.dataset.eventCard === anchor.id)
+    if (row) viewport.scrollTop += row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor.offset
+  }
+
+  render() {
+    const { id, labelledBy, hidden, children } = this.props
+    return <div ref={this.viewport} id={id} className="insight-body insight-facts" role="tabpanel" aria-labelledby={labelledBy} hidden={hidden}>{children}</div>
+  }
+}
+
+function EventCard({ card, expanded, toggle, analysis, agent, events, onRevealEvent, onRetry }: {
+  card: FactCard
+  expanded: boolean
+  toggle: () => void
+  analysis?: InterfaceAgentState
+  agent?: TaskAgentProps
+  events: readonly TrailEvent[]
+  onRevealEvent: (seq: number) => boolean
+  onRetry: () => void
+}) {
+  const id = useId()
+  const [raw, setRaw] = useState(false)
+  const { event } = card
+  const fields = eventFields(event)
+  const summary = ('summary' in event.payload && event.payload.summary) || event.payload.quote || fields[0]?.[1]
+  const inspection = analysis?.inspection
+  const saved = inspection?.analyses.filter(item => item.triggerSeq === event.seq) ?? []
+  const current = inspection?.triggerSeq === event.seq
+  const pending = current && inspection.missing.length > 0 && !saved.some(item => item.fingerprint === inspection.fingerprint)
+  const visibleAnalysis = saved.length > 0 || pending || Boolean(current && analysis?.error)
+  const notice = analysis?.error === 'stale_evidence'
+  const status = current && analysis?.running ? '正在分析' : current && analysis?.error ? (notice ? '证据已变化' : '需要重试') :
+    saved.some(item => item.updated) ? '已有更新' : saved.length ? '已完成' : pending ? '待补充' : ''
+  return <article className="event-card" data-event-card={card.id} data-event-seq={event.seq}>
+    <button type="button" className="event-toggle" aria-expanded={expanded} aria-controls={id} onClick={toggle}>
+      <span aria-hidden="true" className="event-chevron">{expanded ? '▾' : '▸'}</span>
+      <span className="event-type">{event.type}</span>
+      <span className="event-seq">#{event.seq}</span>
+      <time dateTime={event.ts} title={event.ts}>{event.ts.slice(11)}</time>
+    </button>
+    <div className="event-summary">
+      <span>{summary}</span>
+      {visibleAnalysis && <span className="event-analysis-tag">Agent 分析 · {status}</span>}
+    </div>
+    <div className="event-panel" id={id} hidden={!expanded}>
+      <dl>{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+      <div className="event-raw">
+        <button type="button" aria-expanded={raw} aria-controls={`${id}-raw`} onClick={() => setRaw(value => !value)}>原始事件</button>
+        <pre id={`${id}-raw`} hidden={!raw}>{raw && JSON.stringify(event, null, 2)}</pre>
+      </div>
+      {visibleAnalysis && agent && <details className="event-analysis">
+        <summary>Agent 分析 · {status}</summary>
+        {saved.map(item => <div className="event-analysis-result" key={item.id}>
+          <time dateTime={new Date(item.generatedAt).toISOString()}>{new Date(item.generatedAt).toLocaleString()}</time>
+          {item.updated && <span className="agent-status">已有更新</span>}
+          <p>{item.text}</p>
+          <AgentReferences agent={agent} events={events} onRevealEvent={onRevealEvent} references={item.references} owner={{ kind: 'analysis', id: item.id }} />
+        </div>)}
+        {pending && <p>待补充：{inspection.missing.map(item => item === 'purpose' ? '用途' : '实现位置').join('、')}</p>}
+        {current && analysis?.running && <p role="status">Agent 正在分析…</p>}
+        {pending && !inspection.configured && <p>请先配置模型。 <button type="button" onClick={agent.onSettings}>模型设置</button></p>}
+        {pending && inspection.configured && !agent.controller.view(agent.task).workspace?.confirmed && <p>请确认工作区和源码授权。</p>}
+        {current && analysis?.error && <p className={notice ? 'agent-status' : 'agent-error'} role="status">{agentErrorText(analysis.error)} <button type="button" onClick={onRetry}>{notice ? '重新检查' : '重试分析'}</button></p>}
+      </details>}
+    </div>
+  </article>
+}
+
+const noEvents: TrailEvent[] = []
+export function InsightDrawer({ session, source, storeId, events = noEvents, agent, settingsOpen, nodeId, openSeq, onClose, onLocateNode, onRevealEvidence }: InsightDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
+  const settingsActive = useRef(settingsOpen)
+  useLayoutEffect(() => { settingsActive.current = settingsOpen }, [settingsOpen])
   const trapFocus = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') { event.stopPropagation(); onClose(); return }
     if (event.key !== 'Tab' || window.innerWidth > 1180) return
-    const controls = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary') ?? []).filter(control => control.getClientRects().length > 0)
+    const controls = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), summary') ?? []).filter(control => control.getClientRects().length > 0 && control.tabIndex >= 0)
     if (!controls.length) return
     const index = controls.indexOf(document.activeElement as HTMLElement)
     if (event.shiftKey && index <= 0) { event.preventDefault(); controls[controls.length - 1].focus() }
@@ -68,7 +210,7 @@ export function InsightDrawer({ session, source, storeId, semanticClient = defau
   useLayoutEffect(() => { if (window.innerWidth <= 1180) closeRef.current?.focus() }, [openSeq])
   useLayoutEffect(() => {
     const keepFocus = (event: FocusEvent) => {
-      if (window.innerWidth <= 1180 && !drawerRef.current?.contains(event.target as Node)) closeRef.current?.focus()
+      if (!settingsActive.current && window.innerWidth <= 1180 && !drawerRef.current?.contains(event.target as Node)) closeRef.current?.focus()
     }
     document.addEventListener('focusin', keepFocus)
     return () => document.removeEventListener('focusin', keepFocus)
@@ -77,7 +219,7 @@ export function InsightDrawer({ session, source, storeId, semanticClient = defau
     let narrow = window.innerWidth <= 1180
     const onResize = () => {
       const next = window.innerWidth <= 1180
-      if (next && !narrow && !closeRef.current?.closest('aside')?.contains(document.activeElement)) closeRef.current?.focus()
+      if (!settingsActive.current && next && !narrow && !drawerRef.current?.contains(document.activeElement)) closeRef.current?.focus()
       narrow = next
     }
     window.addEventListener('resize', onResize)
@@ -86,12 +228,84 @@ export function InsightDrawer({ session, source, storeId, semanticClient = defau
   const [expanded, setExpanded] = useState<string | null>(null)
   const node = nodeId ? session.nodes.get(nodeId) : undefined
   const insight = source === 'demo' && node ? sampleInsights.find(item => item.sessionId === session.id && item.nodeId === node.id) : undefined
+  const [tab, setTab] = useState<'facts' | 'agent'>('facts')
+  const factsTab = useRef<HTMLButtonElement>(null)
+  const agentTab = useRef<HTMLButtonElement>(null)
+  const tabId = useId()
+  const facts = useMemo(() => source === 'real' && nodeId ? interfaceFacts(events, nodeId, { storeId: storeId ?? '', sessionId: session.id }) : [],
+    [events, nodeId, session.id, source, storeId])
+  const latest = facts[facts.length - 1]?.event.seq
+  const [openCards, setOpenCards] = useState<Set<number>>(() => new Set(latest === undefined ? [] : [latest]))
+  const initialized = useRef(latest !== undefined)
+  const [reveal, setReveal] = useState<{ seq: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!initialized.current && latest !== undefined) {
+      initialized.current = true
+      setOpenCards(new Set([latest]))
+    }
+  }, [latest])
+  useLayoutEffect(() => {
+    if (!reveal || tab !== 'facts') return
+    const card = drawerRef.current?.querySelector(`[data-event-seq="${reveal.seq}"]`)
+    card?.scrollIntoView?.({ block: 'nearest' })
+    card?.querySelector('button')?.focus({ preventScroll: true })
+  }, [reveal, tab])
+  const chooseTab = (next: 'facts' | 'agent') => {
+    setTab(next)
+    if (next === 'agent' && tab !== 'agent' && agent) {
+      void agent.controller.loadTurns(agent.task)
+      void agent.controller.refreshWorkspace(agent.task)
+    }
+  }
+  const revealEvent = (seq: number) => {
+    if (!facts.some(card => card.event.seq === seq)) return false
+    setTab('facts')
+    setOpenCards(previous => new Set(previous).add(seq))
+    setReveal({ seq })
+    return true
+  }
+  const analysis = node && agent?.controller.view(agent.task).interfaces.get(node.id)
+  const workspace = agent?.controller.view(agent.task).workspace
+  const candidate = workspaceCandidate(workspace, session.workspaceCandidate)
+  const onRetry = () => { if (agent && node) agent.controller.retryAnalysis(agent.task, node.id) }
   return <aside ref={drawerRef} onKeyDown={trapFocus} className="insight-drawer" aria-label="节点解读">
     <header className="insight-header">
       <div><strong>节点解读</strong><div>{node?.title ?? '暂无节点'}</div></div>
       <div>{node && <button onClick={() => onLocateNode(node.id)}>图中定位</button>} <button ref={closeRef} onClick={onClose} aria-label="关闭解读">关闭</button></div>
     </header>
-    <div className="insight-body">
+    {source === 'real' && node ? <>
+      <div className="insight-tabs" role="tablist" aria-label="解读视图" onKeyDown={event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const next = event.key === 'Home' ? 'facts' : event.key === 'End' ? 'agent' : tab === 'facts' ? 'agent' : 'facts'
+        chooseTab(next)
+        const target = next === 'facts' ? factsTab : agentTab
+        target.current?.focus()
+      }}>
+        <button ref={factsTab} type="button" id={`${tabId}-facts-tab`} role="tab" aria-selected={tab === 'facts'} aria-controls={`${tabId}-facts`} tabIndex={tab === 'facts' ? 0 : -1} onClick={() => chooseTab('facts')}>事实</button>
+        <button ref={agentTab} type="button" id={`${tabId}-agent-tab`} role="tab" aria-selected={tab === 'agent'} aria-controls={`${tabId}-agent`} tabIndex={tab === 'agent' ? 0 : -1} onClick={() => chooseTab('agent')}>Agent</button>
+      </div>
+      <FactScroll id={`${tabId}-facts`} labelledBy={`${tabId}-facts-tab`} hidden={tab !== 'facts'}>
+        {agent && (!workspace?.confirmed || candidate && candidate.root !== workspace.confirmed.root) &&
+          <WorkspaceConsent agent={agent} session={session} />}
+        <h3 className="insight-section-title">事实清单</h3>
+        {node.kind === 'api' && !facts.some(card => card.event.type === 'call.edge') && <p className="insight-empty">调用关系尚未上报</p>}
+        {facts.length === 0 && <p className="insight-empty">尚未上报相关事件。</p>}
+        {analysis?.error && !analysis.inspection && agent && <p role="status" className={analysis.error === 'stale_evidence' ? 'agent-status' : 'agent-error'}>{agentErrorText(analysis.error)} <button type="button" onClick={onRetry}>{analysis.error === 'stale_evidence' ? '重新检查' : '重试分析'}</button></p>}
+        <div className="event-cards">
+          {facts.map(card => <EventCard key={card.id} card={card} expanded={openCards.has(card.event.seq)}
+            toggle={() => setOpenCards(current => {
+              const next = new Set(current)
+              if (next.has(card.event.seq)) next.delete(card.event.seq)
+              else next.add(card.event.seq)
+              return next
+            })} analysis={analysis} agent={agent} events={events} onRevealEvent={revealEvent} onRetry={onRetry} />)}
+        </div>
+      </FactScroll>
+      <div id={`${tabId}-agent`} role="tabpanel" aria-labelledby={`${tabId}-agent-tab`} className="insight-body insight-agent" hidden={tab !== 'agent'}>
+        {agent ? <AgentConversation agent={agent} session={session} drawerNode={node.id} events={events} onRevealEvent={revealEvent} /> : <p>正在连接任务。</p>}
+      </div>
+    </> : <div className="insight-body insight-demo">
       {!node ? <p>节点尚不可用</p> : insight ? <>
         <p>样例解读</p>
         {insight.sections.map(section => <section key={section.title}>
@@ -114,9 +328,8 @@ export function InsightDrawer({ session, source, storeId, semanticClient = defau
           })}</div>
         </section>)}
       </> : <>
-        {source === 'real' && storeId && <ReadOnlyInsight key={JSON.stringify([storeId, session.id, node.id])} session={session} node={node} storeId={storeId} client={semanticClient} workspaceRoot={workspaceRoot} onWorkspaceRootChange={onWorkspaceRootChange} onRevealEvidence={onRevealEvidence} onLocateNode={onLocateNode} />}
         <FactList session={session} node={node} source={source} onLocateNode={onLocateNode} />
       </>}
-    </div>
+    </div>}
   </aside>
 }

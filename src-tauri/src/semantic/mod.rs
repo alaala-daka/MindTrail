@@ -1,4 +1,8 @@
 pub(crate) mod types;
+pub(crate) mod agent_types;
+pub(crate) mod agent_evidence;
+pub(crate) mod agent;
+mod agent_model;
 pub(crate) mod snapshot;
 mod source;
 pub(crate) mod validation;

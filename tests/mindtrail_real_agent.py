@@ -78,6 +78,7 @@ def verify_isolated_cli(codex, repo):
 
 TOOLS = ('trace_task_start', 'trace_intent', 'trace_api', 'trace_file',
          'trace_call', 'trace_done', 'trace_task_done')
+DISCOVERED_TOOLS = (*TOOLS, 'trace_workspace')
 
 
 def parse_user_proxy(raw):
@@ -968,7 +969,7 @@ def probe_producer(executable, state_root, env):
         send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
         send({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
         tools = response(2).get('tools')
-        if not isinstance(tools, list) or {item.get('name') for item in tools} != set(TOOLS) or len(tools) != len(TOOLS):
+        if not isinstance(tools, list) or {item.get('name') for item in tools} != set(DISCOVERED_TOOLS) or len(tools) != len(DISCOVERED_TOOLS):
             raise ValueError('probe_tools')
         proc.stdin.close()
         if proc.wait(timeout=15) != 0:

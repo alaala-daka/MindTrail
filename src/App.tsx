@@ -6,12 +6,23 @@ import { Workbench } from './workspace/Workbench'
 import './workspace/workbench.css'
 import { desktopClient, GatewaySync, isTauri, type GatewayClient } from './workspace/gateway'
 import { ConnectionPanel } from './workspace/ConnectionPanel'
+import { insightAgentClient, type InsightAgentClient } from './workspace/agentClient'
+import { inspectionScopePreference, useInsightAgent, type InspectionScope } from './workspace/useInsightAgent'
 import logo from '../src-tauri/icons/128x128.png'
-export default function App({ client = desktopClient, desktopOverride }: { client?: GatewayClient; desktopOverride?: boolean } = {}) {
+export default function App({ client = desktopClient, agentClient = insightAgentClient, desktopOverride }: { client?: GatewayClient; agentClient?: InsightAgentClient; desktopOverride?: boolean } = {}) {
   const desktop = desktopOverride ?? isTauri()
   const [welcome, setWelcome] = useState(desktop)
   const [app, send] = useReducer(appReducer, { workspace: createWorkspace(scenarios[0]), snapshot: null })
   const { workspace: state, snapshot } = app
+  const [scope, setScope] = useState<InspectionScope>(() => {
+    try { return window.localStorage.getItem(inspectionScopePreference) === 'background' ? 'background' : 'interface' }
+    catch { return 'interface' }
+  })
+  const insight = useInsightAgent(agentClient, state, snapshot, desktop && !welcome, scope)
+  const changeScope = (next: InspectionScope) => {
+    setScope(next)
+    try { window.localStorage.setItem(inspectionScopePreference, next) } catch { /* still applies for this run */ }
+  }
   const dispatch = (action: WorkspaceAction) => send({ type: 'workspace', action })
   const sync = useRef<GatewaySync | null>(null)
   useEffect(() => {
@@ -38,5 +49,6 @@ export default function App({ client = desktopClient, desktopOverride }: { clien
       <ConnectionPanel />
     </div>
   </main>
-  return <Workbench state={state} dispatch={dispatch} snapshot={snapshot} selectReal={session => sync.current?.select(session)} onHome={desktop ? () => setWelcome(true) : undefined} />
+  return <Workbench state={state} dispatch={dispatch} snapshot={snapshot} selectReal={session => sync.current?.select(session)}
+    onHome={desktop ? () => setWelcome(true) : undefined} insight={insight} scope={scope} onScopeChange={changeScope} desktop={desktop} />
 }

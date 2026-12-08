@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { MindTrailProducer, type EventV1 } from '../sdk/typescript/index';
+import { MindTrailProducer, type EventV1, type TaskWorkspaceEventV1 } from '../sdk/typescript/index';
 
 let executable: string;
 const event: EventV1 = { v: 1, session: 's', seq: 1, ts: '2024-01-01T00:00:00Z', type: 'task.start', payload: { title: '标题', goal: 'G', project: '../path' } };
@@ -14,8 +14,14 @@ beforeAll(() => {
 });
 describe('TypeScript producer bridge', () => {
   it('passes a shell metacharacter batch ID and exact UTF-8 input', async () => {
-    const id = 'id & echo DO_NOT_RUN | x'; process.env.MINDTRAIL_EXPECT_STDIN = JSON.stringify([event]);
-    try { expect(await new MindTrailProducer(executable).submitEvents('q', id, [event])).toEqual({ status: 'queued', batch_id: id, session: 's' }); }
+    const id = 'id & echo DO_NOT_RUN | x';
+    const workspace: TaskWorkspaceEventV1 = {
+      v: 1, session: 's', seq: 2, ts: '2024-01-01T00:00:01Z', type: 'task.workspace',
+      payload: { workspaceRoot: 'C:\\开发\\订单 服务' },
+    };
+    const expected = String.raw`{"v":1,"session":"s","seq":2,"ts":"2024-01-01T00:00:01Z","type":"task.workspace","payload":{"workspaceRoot":"C:\\开发\\订单 服务"}}`;
+    process.env.MINDTRAIL_EXPECT_STDIN = `[${JSON.stringify(event)},${expected}]`;
+    try { expect(await new MindTrailProducer(executable).submitEvents('q', id, [event, workspace])).toEqual({ status: 'queued', batch_id: id, session: 's' }); }
     finally { delete process.env.MINDTRAIL_EXPECT_STDIN; }
   });
   it('preserves CLI errors and flush counts', async () => {

@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import threading
+from collections.abc import Sequence
 from typing import Any, Literal, TypedDict, Union, cast
 
 
@@ -16,6 +17,19 @@ class EventV1(TypedDict):
     ts: str
     type: str
     payload: dict[str, Any]
+
+
+class TaskWorkspacePayload(TypedDict):
+    workspaceRoot: str
+
+
+class TaskWorkspaceEventV1(TypedDict):
+    v: Literal[1]
+    session: str
+    seq: int
+    ts: str
+    type: Literal["task.workspace"]
+    payload: TaskWorkspacePayload
 
 
 class Receipt(TypedDict):
@@ -102,7 +116,7 @@ def _safe_int(value: Any) -> bool:
     return type(value) is int and 0 <= value <= 2**53 - 1
 
 
-def _expected_batch(events: list[EventV1]) -> tuple[str, int, int] | None:
+def _expected_batch(events: Sequence[EventV1 | TaskWorkspaceEventV1]) -> tuple[str, int, int] | None:
     if not 1 <= len(events) <= 200:
         return None
     session = None
@@ -147,7 +161,12 @@ class MindTrailProducer:
         self.timeout = timeout
         self.max_output_bytes = max_output_bytes
 
-    def submit_events(self, queue: str, batch_id: str, events: list[EventV1]) -> SubmitResult:
+    def submit_events(
+        self,
+        queue: str,
+        batch_id: str,
+        events: list[EventV1] | list[TaskWorkspaceEventV1] | list[EventV1 | TaskWorkspaceEventV1],
+    ) -> SubmitResult:
         try:
             if type(events) is not list or not _json_safe(events, set()):
                 raise ValueError("invalid JSON")

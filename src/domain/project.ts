@@ -2,11 +2,12 @@ import type { TrailEvent } from './events'
 export type GraphMode = 'hierarchy' | 'calls'
 export type TrailNode = { id: string; kind: 'task' | 'capability' | 'api' | 'file' | 'group'; title: string; description?: string; parentId?: string; state?: 'planned' | 'active' | 'done'; firstSeq: number; litAt?: string; events: readonly TrailEvent[] }
 export type TrailEdge = { id: string; from: string; to: string; kind: 'contains' | 'calls' | 'imports' }
-export type SessionProjection = { id: string; status: 'running' | 'done'; lastSeq: number; nodes: ReadonlyMap<string, TrailNode>; callEdges: readonly TrailEdge[] }
+export type SessionProjection = { id: string; status: 'running' | 'done'; lastSeq: number; nodes: ReadonlyMap<string, TrailNode>; callEdges: readonly TrailEdge[]; workspaceCandidate?: { root: string; seq: number } }
 export type VisibleGraph = { nodes: readonly TrailNode[]; edges: readonly TrailEdge[] }
 export function projectSession(events: readonly TrailEvent[], appliedCount: number): SessionProjection {
   const nodes = new Map<string, TrailNode>()
   const callEdges: TrailEdge[] = []
+  let workspaceCandidate: SessionProjection['workspaceCandidate']
   let id = '', status: SessionProjection['status'] = 'running', lastSeq = 0
   for (const event of events.slice(0, Math.max(0, appliedCount))) {
     id = event.session; lastSeq = event.seq
@@ -16,6 +17,9 @@ export function projectSession(events: readonly TrailEvent[], appliedCount: numb
     }
     switch (event.type) {
       case 'task.start': nodes.set('root', { id: 'root', kind: 'task', title: event.payload.title, description: event.payload.goal, firstSeq: event.seq, events: [event] }); break
+      case 'task.workspace':
+        workspaceCandidate = { root: event.payload.workspaceRoot, seq: event.seq }
+        break
       case 'capability.intent': nodes.set(event.payload.id, { id: event.payload.id, kind: 'capability', title: event.payload.title, description: event.payload.summary, parentId: 'root', state: 'planned', firstSeq: event.seq, events: [event] }); break
       case 'capability.done': update(event.payload.id, { state: 'done', litAt: event.ts, ...(event.payload.summary ? { description: event.payload.summary } : {}) }); break
       case 'api.expose':
@@ -24,8 +28,14 @@ export function projectSession(events: readonly TrailEvent[], appliedCount: numb
         const validParent = payload.capabilityId && nodes.get(payload.capabilityId)?.kind === 'capability'
         const parentId = validParent ? payload.capabilityId! : 'unassigned'
         if (!validParent && !nodes.has('unassigned')) nodes.set('unassigned', { id: 'unassigned', kind: 'group', title: '未归属', parentId: 'root', firstSeq: event.seq, events: [] })
+        const existing = nodes.get(payload.id)
+        const previousApi = existing?.kind === 'api' ? existing : undefined
         const node: TrailNode = event.type === 'api.expose'
-          ? { id: event.payload.id, kind: 'api', title: event.payload.signature, description: event.payload.summary, parentId, firstSeq: event.seq, events: [event] }
+          ? {
+              id: payload.id, kind: 'api', title: event.payload.signature, description: event.payload.summary,
+              parentId, firstSeq: previousApi?.firstSeq ?? event.seq,
+              events: [...(previousApi?.events ?? []), event],
+            }
           : { id: event.payload.id, kind: 'file', title: event.payload.path, description: event.payload.purpose, parentId, firstSeq: event.seq, events: [event] }
         nodes.set(node.id, node)
         if (event.type === 'file.change' && validParent && nodes.get(parentId)?.state === 'planned') {
@@ -38,7 +48,7 @@ export function projectSession(events: readonly TrailEvent[], appliedCount: numb
       case 'task.done': status = 'done'; update('root', {}); break
     }
   }
-  return { id, status, lastSeq, nodes, callEdges }
+  return { id, status, lastSeq, nodes, callEdges, ...(workspaceCandidate && { workspaceCandidate }) }
 }
 export function projectGraph(session: SessionProjection, mode: GraphMode): VisibleGraph {
   const nodes = [...session.nodes.values()].filter(node => mode === 'hierarchy' || node.kind === 'api' || node.kind === 'file')

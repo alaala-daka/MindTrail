@@ -1,34 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
-import { invoke } from '@tauri-apps/api/core'
 import { isTauri } from './gateway'
+import { insightAgentClient, type InsightAgentClient, type ProviderStatus, type SavedSettings } from './agentClient'
+import type { InspectionScope } from './useInsightAgent'
 
-type Status = { configured: boolean; model: string | null; endpoint_origin: string | null }
-type SavedSettings = { base_url: string; model: string; has_saved_key: boolean }
-
-export function ModelSettings({ onClose }: { onClose: () => void }) {
-  const desktop = isTauri()
+export function ModelSettings({ onClose, onSaved, scope = 'interface', onScopeChange, client = insightAgentClient, desktop = isTauri() }: {
+  onClose: () => void
+  onSaved?: (status: ProviderStatus) => void
+  scope?: InspectionScope
+  onScopeChange?: (scope: InspectionScope) => void
+  client?: InsightAgentClient
+  desktop?: boolean
+}) {
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [status, setStatus] = useState<Status | null>(null)
+  const [status, setStatus] = useState<ProviderStatus | null>(null)
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(desktop)
   const [saved, setSaved] = useState<SavedSettings | null>(null)
   const close = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLElement>(null)
   useEffect(() => {
     close.current?.focus()
-    if (desktop) void Promise.all([invoke<Status>('semantic_status'), invoke<SavedSettings | null>('semantic_settings')])
+    if (desktop) void Promise.all([client.status(), client.settings()])
       .then(([current, stored]) => { setStatus(current); setSaved(stored); if (stored) { setBaseUrl(stored.base_url); setModel(stored.model) } })
       .catch(() => setMessage('无法读取已保存的模型配置，请检查 Windows 凭据管理器。'))
       .finally(() => setLoading(false))
-  }, [desktop])
+  }, [client, desktop])
   async function save(event: React.FormEvent) {
     event.preventDefault()
     setSaving(true); setMessage('')
     try {
-      const next = await invoke<Status>('configure_semantic', { baseUrl, model, apiKey })
+      const next = await client.configure(baseUrl, model, apiKey)
       setStatus(next); setSaved({ base_url: baseUrl.trim(), model: model.trim(), has_saved_key: true }); setApiKey(''); setMessage('模型配置已保存并应用。')
+      onSaved?.(next)
     } catch (error) {
       const messages: Record<string, string> = {
         key_required: '请填写 API 密钥。',
@@ -43,21 +49,36 @@ export function ModelSettings({ onClose }: { onClose: () => void }) {
     }
     finally { setSaving(false) }
   }
-  return <div className="settings-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }} onKeyDown={event => { if (event.key === 'Escape') onClose() }}>
-    <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  return <div className="settings-overlay" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }} onKeyDown={event => {
+    if (event.key === 'Escape') { onClose(); return }
+    if (event.key !== 'Tab') return
+    const controls = [...(dialog.current?.querySelectorAll<HTMLElement>('button:enabled, input:enabled') ?? [])]
+      .filter(control => !(control instanceof HTMLInputElement) || control.type !== 'radio' || control.checked)
+    const first = controls[0]
+    const last = controls[controls.length - 1]
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+    if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+  }}>
+    <section ref={dialog} className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <header className="settings-header"><h2 id="settings-title">设置</h2><button ref={close} className="settings-close" aria-label="关闭设置" onClick={onClose}>×</button></header>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="设置分类"><div className="settings-nav-active"><span aria-hidden="true">◈</span> 模型</div></nav>
         <div className="settings-content">
-          <div className="settings-heading"><div><span className="settings-eyebrow">AI INSIGHTS</span><h3>模型</h3><p>配置用于节点 AI 解读的模型接口。</p></div><span className={`settings-status ${status?.configured ? 'configured' : ''}`}><i />{status?.configured ? '已配置' : '未配置'}</span></div>
+          <div className="settings-heading"><div><h3>模型</h3><p>用于事实补充分析和任务 Agent 对话。</p></div><span className={`settings-status ${status?.configured ? 'configured' : ''}`}><i />{status?.configured ? '已配置' : '未配置'}</span></div>
           {status?.configured && <div className="settings-current"><span>当前使用</span><strong>{status.model}</strong><small>{status.endpoint_origin}</small></div>}
+          {onScopeChange && <fieldset className="settings-card inspection-scope">
+            <legend>自动分析检查范围</legend>
+            <label><input type="radio" name="inspection-scope" checked={scope === 'interface'} onChange={() => onScopeChange('interface')} /> 当前接口</label>
+            <label><input type="radio" name="inspection-scope" checked={scope === 'background'} onChange={() => onScopeChange('background')} /> 后台检查</label>
+            <p>后台检查仅用于当前运行中的真实任务。</p>
+          </fieldset>}
           <form className="settings-card" onSubmit={save}>
             <div className="settings-card-title"><div><h4>自定义模型 API</h4><p>连接兼容 OpenAI Chat Completions 的模型服务。</p></div><span className="settings-protocol">HTTPS</span></div>
-            <label>API 地址<input value={baseUrl} onChange={event => setBaseUrl(event.target.value)} type="url" placeholder="https://api.example.com/v1" required autoComplete="url" /><small>填写服务的 API 基础地址，须使用 HTTPS。</small></label>
+            <label><span id="model-api-address">API 地址</span><input aria-labelledby="model-api-address" aria-describedby="model-api-address-help" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} type="url" placeholder="https://api.example.com/v1" required autoComplete="url" /><small id="model-api-address-help">填写服务的 API 基础地址，须使用 HTTPS。</small></label>
             <label>API 协议<input value="OpenAI Chat Completions" readOnly /></label>
-            <label>模型名称<input value={model} onChange={event => setModel(event.target.value)} placeholder="例如：模型 ID" required autoComplete="off" /><small>模型需支持 JSON object 响应格式。</small></label>
-            <label>API 密钥<input value={apiKey} onChange={event => setApiKey(event.target.value)} type="password" placeholder={saved?.has_saved_key ? '已保存，留空则保留原密钥' : '输入 API 密钥'} required={!saved?.has_saved_key} autoComplete="off" /><small>更改 API 地址时，请重新输入密钥。</small></label>
-            <div className="settings-note">配置保存在当前 Windows 用户的凭据管理器中，重启后自动加载。生成解读前仍需确认发送的数据。</div>
+            <label><span id="model-name">模型名称</span><input aria-labelledby="model-name" aria-describedby="model-name-help" value={model} onChange={event => setModel(event.target.value)} placeholder="例如：模型 ID" required autoComplete="off" /><small id="model-name-help">模型需支持工具调用和 JSON object 响应格式。</small></label>
+            <label><span id="model-key">API 密钥</span><input aria-labelledby="model-key" aria-describedby="model-key-help" value={apiKey} onChange={event => setApiKey(event.target.value)} type="password" placeholder={saved?.has_saved_key ? '已保存，留空则保留原密钥' : '输入 API 密钥'} required={!saved?.has_saved_key} autoComplete="off" /><small id="model-key-help">更改 API 地址时，请重新输入密钥。</small></label>
+            <div className="settings-note">配置保存在当前 Windows 用户的凭据管理器中。保存模型配置后，请重新确认任务工作区的源码授权。</div>
             {!desktop && <p className="settings-message">浏览器预览无法配置模型，请在桌面应用中设置。</p>}
             {message && <p className="settings-message" role="status">{message}</p>}
             <div className="settings-actions"><button type="button" onClick={onClose}>取消</button><button type="submit" disabled={!desktop || saving || loading}>{saving ? '保存中…' : '保存配置'}</button></div>

@@ -55,10 +55,14 @@ fn app_builder_with_state(
             semantic::commands::semantic_status,
             semantic::commands::semantic_settings,
             semantic::commands::configure_semantic,
-            semantic::commands::prepare_insight,
-            semantic::commands::generate_insight,
-            semantic::commands::cancel_insight,
-            semantic::commands::release_insight,
+            semantic::commands::insight_workspace,
+            semantic::commands::confirm_insight_workspace,
+            semantic::commands::inspect_interface,
+            semantic::commands::analyze_interface,
+            semantic::commands::list_agent_turns,
+            semantic::commands::send_agent_turn,
+            semantic::commands::cancel_agent_request,
+            semantic::commands::read_agent_reference,
             connection::connection_status,
             connection::connection_check
         ])

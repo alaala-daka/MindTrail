@@ -35,11 +35,15 @@ STEPS = ('build_fixture', 'empty_state', 'connection_help', 'synthetic_events',
 EVENTS = [
     ('task.start', {'title': '桌面验收', 'goal': '验证桌面', 'project': 'isolated'}),
     ('capability.intent', {'id': 'cap', 'title': '能力'}),
-    ('api.expose', {'id': 'api', 'capabilityId': 'cap', 'kind': 'http', 'signature': 'GET /desktop', 'quote': '桌面证据原话', 'context': '桌面隔离上下文'}),
+    ('api.expose', {'id': 'api', 'capabilityId': 'cap', 'kind': 'http', 'signature': 'GET /desktop',
+                    'quote': '桌面证据原话', 'context': '桌面隔离上下文', 'path': 'src/desktop.ts',
+                    'startLine': 2, 'endLine': 2}),
     ('file.change', {'id': 'file', 'capabilityId': 'cap', 'path': 'src/desktop.ts', 'action': 'create', 'stats': {'add': 1, 'del': 0}}),
     ('call.edge', {'from': 'api', 'to': 'file', 'kind': 'calls'}),
     ('task.done', {'summary': '完成'}),
 ]
+DRAWER = '.insight-drawer'
+OPEN_INSIGHT = "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')"
 
 
 class StepError(ValueError):
@@ -261,6 +265,56 @@ def click(page, expression):
     raise StepError('ui_click_failed')
 
 
+def query(selector):
+    return f'document.querySelector({json.dumps(selector)})'
+
+
+def named(selector, label):
+    return f'[...document.querySelectorAll({json.dumps(selector)})].find(x => !x.disabled && x.textContent.trim() === {json.dumps(label, ensure_ascii=False)})'
+
+
+def fill(page, selector, value):
+    page.evaluate(f"""(() => {{
+        const field = {query(selector)};
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, {json.dumps(value)});
+        field.dispatchEvent(new Event('input', {{bubbles:true}}));
+    }})()""")
+
+
+def confirm_workspace(page, process, panel, root, model, endpoint_origin):
+    workspace = query(f'{panel} .agent-workspace')
+    wait_for(lambda: page.evaluate(f'{workspace}?.querySelector(".agent-provider strong")?.textContent'), process)
+    if (page.evaluate(f'{workspace}?.querySelector(".agent-provider strong")?.textContent') != model
+            or page.evaluate(f'{workspace}?.querySelector(".agent-provider span")?.textContent') != endpoint_origin
+            or page.evaluate(f'{workspace}?.querySelector(".agent-root code")?.textContent') != str(root)
+            or not page.evaluate(f'{workspace}?.innerText.includes("允许模型接收该目录中必要的源码片段")')):
+        raise StepError('workspace_consent_scope_mismatch')
+    click(page, named(f'{panel} .agent-workspace button', '确认上报目录并授权源码'))
+
+
+def send_chat(page, process, message):
+    fill(page, f'{DRAWER} .agent-message-form textarea', message)
+    submit = named(f'{DRAWER} .agent-message-form button', '发送')
+    wait_for(lambda: page.evaluate(f'Boolean({submit})'), process)
+    click(page, submit)
+
+
+def agent_turns(page, store_id, session_id):
+    task = json.dumps({'storeId': store_id, 'sessionId': session_id})
+    return page.evaluate(f"window.__TAURI_INTERNALS__.invoke('list_agent_turns', {{task: {task}}})")
+
+
+def reveal_event_json(page, seq):
+    card = f'{DRAWER} .event-card[data-event-seq="{seq}"]'
+    selector = query(f'{card} .event-toggle')
+    if page.evaluate(f'{selector}?.getAttribute("aria-expanded")') != 'true':
+        click(page, selector)
+    selector = query(f'{card} .event-raw button')
+    if page.evaluate(f'{selector}?.getAttribute("aria-expanded")') != 'true':
+        click(page, selector)
+    return page.evaluate(f'JSON.parse({query(f"{card} .event-raw pre")}.textContent)')
+
+
 def graph(page):
     return page.evaluate("""(() => { const el = document.querySelector('.canvas'); return {nodes: [...el.querySelectorAll('[data-node-id]')].map(n => n.dataset.nodeId).sort(), edges: [...el.querySelectorAll('.react-flow__edge')].map(e => ({source:e.getAttribute('data-trail-from'), target:e.getAttribute('data-trail-to'), kind:e.getAttribute('data-trail-kind')}))} })()""")
 
@@ -375,24 +429,12 @@ class MockProvider:
             provider = self.server.provider
             with provider.lock:
                 provider.request_count += 1
-                provider.request_bytes.append(len(body))
-                mode = provider.mode
-            if mode == 'slow':
-                time.sleep(4)
-            content = json.dumps({'sections': [{
-                'title': '桌面解读',
-                'text': '事实支持桌面证据。',
-                'citations': [{'kind': 'quote', 'session_id': 'desktop', 'node_id': 'api', 'id': 'desktop:3'}],
-                'related_node_ids': [],
-            }]}, ensure_ascii=False)
-            if mode == 'error':
-                self.send_response(500)
-                self.send_header('Content-Length', '0')
-                self.end_headers()
-                return
-            payload = json.dumps({'choices': [{'finish_reason': 'stop', 'message': {
-                'role': 'assistant', 'content': content}}]}, ensure_ascii=False).encode()
-            self.send_response(200)
+            try:
+                status, response = provider.respond(json.loads(body))
+            except (TypeError, ValueError, KeyError, StopIteration):
+                status, response = 400, {}
+            payload = json.dumps(response, ensure_ascii=False).encode()
+            self.send_response(status)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Content-Length', str(len(payload)))
             self.end_headers()
@@ -402,16 +444,42 @@ class MockProvider:
                 pass
 
     def __init__(self):
-        self.mode = 'normal'
         self.lock = threading.Lock()
         self.request_count = 0
-        self.request_bytes = []
+        self.release_reply = {question: threading.Event() for question in ('停止这轮', '切回任务后读取这轮')}
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), self.Handler)
         self.httpd.daemon_threads = True
         self.httpd.provider = self
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
         self.stopped = False
+
+    def respond(self, body):
+        messages = body['messages']
+        prompt = json.loads(messages[1]['content'])
+        answer = {'role': 'assistant'}
+        if prompt['mode'] == 'analysis':
+            event_id = next(item['referenceId'] for item in prompt['events'] if item['report']['type'] == 'api.expose')
+            if len(messages) == 2:
+                answer['tool_calls'] = [{
+                    'id': 'desktop-source', 'type': 'function', 'function': {
+                        'name': 'read_source', 'arguments': json.dumps({'path': 'src/desktop.ts', 'startLine': 2, 'endLine': 2}),
+                    },
+                }]
+                return 200, {'choices': [{'finish_reason': 'tool_calls', 'message': answer}]}
+            source = json.loads(messages[-1]['content'])
+            if source.get('text') != '  return { status: 204 }':
+                return 400, {}
+            result = {'text': '桌面分析确认返回 204。', 'referenceIds': [event_id, source['referenceId']]}
+        else:
+            question = prompt['question']
+            if question in self.release_reply:
+                self.release_reply[question].wait(20)
+            event_id = next(item['referenceId'] for item in prompt['events']
+                            if item['report']['payload'].get('id') == prompt['nodeId'])
+            result = {'text': f'桌面 Agent 回复：{question}', 'referenceIds': [event_id]}
+        answer['content'] = json.dumps(result, ensure_ascii=False)
+        return 200, {'choices': [{'finish_reason': 'stop', 'message': answer}]}
 
     @property
     def url(self):
@@ -420,6 +488,8 @@ class MockProvider:
     def stop(self):
         if not self.stopped:
             self.stopped = True
+            for release in self.release_reply.values():
+                release.set()
             self.httpd.shutdown()
             self.httpd.server_close()
             self.thread.join(10)
@@ -433,6 +503,10 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
                                'producer_sha256': producer_digest, **(source_evidence or {})}, 'limitation': ''})
     suffix = secrets.token_hex(16)
     fixture_root = Path(manifest).parent / ('MindTrailAppEvent-' + suffix)
+    workspace = fixture_root / 'workspace'
+    (workspace / 'src').mkdir(parents=True)
+    (workspace / 'src' / 'desktop.ts').write_text('export function desktop() {\n  return { status: 204 }\n}\n', encoding='utf-8')
+    events = [*EVENTS[:-1], ('task.workspace', {'workspaceRoot': str(workspace)}), EVENTS[-1]]
     webview = fixture_root / 'webview'
     debug_port = free_port()
     preview = Preview(1420, env, run_dir, source_root)
@@ -448,9 +522,10 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             click(page, "[...document.querySelectorAll('button')].find(x => x.textContent.trim() === '连接帮助')")
             wait_for(lambda: page.evaluate('Boolean(document.querySelector(`[aria-label="连接帮助"]`))'), first.job.process, 20)
             wait_for(lambda: page.evaluate('!document.querySelector(`[aria-label="连接帮助"]`).innerText.includes("正在检查连接程序")'), first.job.process, 20)
+            click(page, named('[aria-label="连接帮助"] summary', '上报说明'))
             text = page.evaluate('document.querySelector(`[aria-label="连接帮助"]`).innerText')
             listed, hint_copy = '程序：' in text, '复制配置' in text
-            if not listed or not hint_copy:
+            if not listed or not hint_copy or 'trace_workspace' not in text:
                 raise StepError('connection_help_incomplete')
             steps.append({'name': 'connection_help', 'status': 'passed',
                           'evidence': {'producer_listed': True, 'producer_sha256': producer_digest,
@@ -460,14 +535,14 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             if health != 200:
                 raise StepError('gateway_health_failed')
             body = [{'v': 1, 'session': 'desktop', 'seq': i + 1, 'ts': '2024-01-01T00:00:00Z', 'type': kind, 'payload': payload}
-                    for i, (kind, payload) in enumerate(EVENTS)]
+                    for i, (kind, payload) in enumerate(events)]
             if http_json(endpoint['port'], endpoint['token'], '/v1/events', body) != 200:
                 raise StepError('event_post_failed')
             steps.append({'name': 'synthetic_events', 'status': 'passed', 'evidence': {'events': len(body)}, 'limitation': ''})
             task = "[...document.querySelectorAll('main.connection-home > button')].find(x => x.textContent.includes('桌面验收'))"
             wait_for(lambda: page.evaluate(f'Boolean({task})'), first.job.process, 45)
             click(page, task)
-            wait_for(lambda: page.evaluate("document.querySelector('.task-list button.active')?.textContent.includes('已完成 · 6')"), first.job.process, 30)
+            wait_for(lambda: page.evaluate("document.querySelector('.task-list button.active')?.textContent.includes('已完成 · 7')"), first.job.process, 30)
             wait_for(lambda: len(graph(page)['edges']) == 3, first.job.process, 30)
             hierarchy = graph(page)
             if hierarchy['nodes'] != ['api', 'cap', 'file', 'root'] or {(e['source'], e['target'], e['kind']) for e in hierarchy['edges']} != {
@@ -478,7 +553,16 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             facts = page.evaluate('document.querySelector(".facts").innerText')
             if '桌面证据原话' not in facts or '桌面隔离上下文' not in facts:
                 raise StepError('facts_missing')
-            steps.append({'name': 'facts', 'status': 'passed', 'evidence': {'quote': True, 'context': True}, 'limitation': ''})
+            click(page, OPEN_INSIGHT)
+            facts_panel = f'{DRAWER} .insight-facts:not([hidden])'
+            wait_for(lambda: page.evaluate(f'Boolean({query(facts_panel)})'), first.job.process, 20)
+            if (page.evaluate(f'Array.from(document.querySelectorAll("{facts_panel} .event-card"), el => Number(el.dataset.eventSeq))') != [3, 4, 5]
+                    or page.evaluate(f'{query(f"{facts_panel} .event-toggle[aria-expanded=true]")}?.closest("article")?.dataset.eventSeq') != '5'
+                    or reveal_event_json(page, 3) != body[2]):
+                raise StepError('facts_cards_mismatch')
+            steps.append({'name': 'facts', 'status': 'passed',
+                          'evidence': {'quote': True, 'context': True, 'raw_event': True, 'cards': 3}, 'limitation': ''})
+            click(page, query(f'{DRAWER} [aria-label="关闭解读"]'))
             click(page, "[...document.querySelectorAll('.segmented button')].find(x => x.textContent.includes('调用视图'))")
             wait_for(lambda: len(graph(page)['edges']) == 1, first.job.process, 20)
             calls = graph(page)
@@ -487,7 +571,7 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             steps.append({'name': 'calls_graph', 'status': 'passed', 'evidence': {'nodes': 2, 'edges': 1}, 'limitation': ''})
             append_items = [{'v': 1, 'session': 'desktop-append', 'operation_id': f'op-{i + 1}', 'ts': '2024-01-01T00:00:00Z', 'type': kind,
                              'payload': {k: ({'cap': 'cap2', 'api': 'api2', 'file': 'file2'}.get(v, v) if isinstance(v, str) else v) for k, v in payload.items()}}
-                            for i, (kind, payload) in enumerate(EVENTS)]
+                            for i, (kind, payload) in enumerate(events)]
             append_items[0]['payload']['title'] = '追加验收'
             append_items[2]['payload'].update(quote='追加原话', context='追加隔离上下文')
             if http_json(endpoint['port'], endpoint['token'], '/v1/append', append_items[:1]) != 200:
@@ -499,18 +583,21 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             click(page, "[...document.querySelectorAll('.segmented button')].find(x => x.textContent.includes('层级视图'))")
             if http_json(endpoint['port'], endpoint['token'], '/v1/append', append_items[1:]) != 200:
                 raise StepError('append_failed')
-            wait_for(lambda: page.evaluate(f'({append_task})?.textContent.includes("已完成 · 6")'), first.job.process, 30)
+            wait_for(lambda: page.evaluate(f'({append_task})?.textContent.includes("已完成 · 7")'), first.job.process, 30)
             wait_for(lambda: len(graph(page)['edges']) == 3, first.job.process, 20)
             replay = graph(page)
             if replay['nodes'] != ['api2', 'cap2', 'file2', 'root']:
                 raise StepError('replay_mismatch')
             steps.append({'name': 'task_replay', 'status': 'passed', 'evidence': {'nodes': 4, 'edges': 3}, 'limitation': ''})
             click(page, "document.querySelector('[data-node-id=api2]')")
-            click(page, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
-            wait_for(lambda: page.evaluate('Boolean(document.querySelector(`[aria-label="节点解读"]`))'), first.job.process, 20)
-            wait_for(lambda: page.evaluate('document.querySelector(`[aria-label="节点解读"]`).innerText.includes("尚未配置 AI 服务。")'), first.job.process, 20)
+            click(page, OPEN_INSIGHT)
+            wait_for(lambda: page.evaluate(f'{query(f"{facts_panel} .agent-provider")}?.innerText.includes("请先配置模型。")'), first.job.process, 20)
+            click(page, named(f'{DRAWER} [role="tab"]', 'Agent'))
+            agent_panel = f'{DRAWER} .insight-agent:not([hidden])'
+            if not page.evaluate(f'{query(f"{agent_panel} .agent-message-form button")}?.disabled'):
+                raise StepError('unconfigured_agent_can_send')
             steps.append({'name': 'ai_not_configured', 'status': 'passed', 'evidence': {'message': 'not_configured'}, 'limitation': ''})
-            page.evaluate('document.querySelector(`[aria-label="关闭解读"]`).click()')
+            click(page, query(f'{DRAWER} [aria-label="关闭解读"]'))
         finally:
             page.close()
         first.close()
@@ -534,50 +621,69 @@ def driver(manifest, source_root, run_dir, steps, source_evidence=None):
             click(page2, task2)
             wait_for(lambda: page2.evaluate("Boolean(document.querySelector('[data-node-id=api]'))"), second.job.process, 30)
             click(page2, "document.querySelector('[data-node-id=api]')")
-            click(page2, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`)?.innerText.includes("准备解读")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '准备解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("发送预览")'), second.job.process, 20)
-            preview_text = page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText')
-            if 'openai_compatible / mock-model' not in preview_text or '1 条原话' not in preview_text:
-                raise StepError('preview_scope_mismatch')
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '发送并生成')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("AI 解读 · openai_compatible/mock-model")'), second.job.process, 30)
-            result_text = page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText')
-            if '桌面解读' not in result_text or '原话' not in result_text:
-                raise StepError('mock_generation_missing_citation')
+            click(page2, OPEN_INSIGHT)
+            wait_for(lambda: page2.evaluate(f'Boolean({query(facts_panel)})'), second.job.process, 20)
+            if provider.request_count != 0:
+                raise StepError('provider_called_before_consent')
+            confirm_workspace(page2, second.job.process, facts_panel, workspace, 'mock-model',
+                              provider.url.removesuffix('/v1'))
+            analysis_card = f'{facts_panel} .event-card[data-event-seq="5"]'
+            analysis_details = f'{analysis_card} details.event-analysis'
+            wait_for(lambda: page2.evaluate(f'{query(f"{analysis_details} summary")}?.textContent.includes("已完成")'), second.job.process, 30)
+            click(page2, query(f'{analysis_details} summary'))
+            result = page2.evaluate(f'{query(analysis_details)}.innerText')
+            if '桌面分析确认返回 204。' not in result or provider.request_count != 2:
+                raise StepError('mock_analysis_missing')
+            click(page2, named(f'{analysis_details} .agent-reference button', 'src/desktop.ts · 2–2 行'))
+            wait_for(lambda: page2.evaluate(f'{query(f"{analysis_details} .agent-reference pre")}?.textContent.includes("return {{ status: 204 }}")'),
+                     second.job.process, 20)
+            click(page2, named(f'{analysis_details} .agent-reference button', '事件 #3'))
+            api_toggle = query(f'{facts_panel} .event-card[data-event-seq="3"] .event-toggle')
+            wait_for(lambda: page2.evaluate(f'{api_toggle}?.getAttribute("aria-expanded") === "true"'),
+                     second.job.process, 20)
+            if reveal_event_json(page2, 3) != body[2]:
+                raise StepError('mock_event_reference_mismatch')
             steps.append({'name': 'mock_generation', 'status': 'passed',
-                          'evidence': {'requests': provider.request_count, 'citation': True, 'sections': 1}, 'limitation': ''})
-            provider.mode = 'slow'
-            click(page2, "document.querySelector('[data-node-id=file]')")
-            click(page2, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`)?.innerText.includes("准备解读")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '准备解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("发送预览")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '发送并生成')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("正在生成…")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '取消生成')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`)?.innerText.includes("准备解读")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '准备解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("发送预览")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '发送并生成')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("正在生成…")'), second.job.process, 20)
-            click(page2, "document.querySelector('[data-node-id=cap]')")
-            click(page2, "[...document.querySelectorAll('.facts button')].find(x => x.textContent.trim() === '打开解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="节点解读"] .insight-header`)?.innerText.includes("能力")'), second.job.process, 20)
-            time.sleep(5)
-            if page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`)?.innerText.includes("AI 解读 · ") ?? false'):
-                raise StepError('stale_generation_displayed')
-            steps.append({'name': 'cancel_switch', 'status': 'passed',
-                          'evidence': {'cancelled': True, 'switch_discarded': True, 'requests': provider.request_count},
+                          'evidence': {'requests': provider.request_count, 'source_citation': True, 'event_citation': True},
                           'limitation': ''})
-            provider.mode = 'normal'
+            click(page2, named(f'{DRAWER} [role="tab"]', 'Agent'))
+            click(page2, query('[data-node-id=file]'))
+            send_chat(page2, second.job.process, '停止这轮')
+            wait_for(lambda: provider.request_count == 3, second.job.process, 20)
+            click(page2, named(f'{agent_panel} .agent-turn button', '停止'))
+            wait_for(lambda: page2.evaluate(f'{query(f"{agent_panel} .agent-turn")}?.innerText.includes("已停止。")'), second.job.process, 20)
+            provider.release_reply['停止这轮'].set()
+            send_chat(page2, second.job.process, '切回任务后读取这轮')
+            wait_for(lambda: provider.request_count == 4, second.job.process, 20)
+            click(page2, append_task)
+            wait_for(lambda: page2.evaluate(f'({append_task})?.classList.contains("active")'), second.job.process, 20)
+            provider.release_reply['切回任务后读取这轮'].set()
+            turns = wait_for(lambda: [turn for turn in agent_turns(page2, again['store_id'], 'desktop')
+                                      if turn['status'] == 'done' and turn['user'] == '切回任务后读取这轮'],
+                             second.job.process, 20)
+            if (turns[0]['context']['nodeId'] != 'file'
+                    or agent_turns(page2, again['store_id'], 'desktop-append') != []):
+                raise StepError('agent_turn_scope_mismatch')
+            click(page2, query('[data-node-id=api2]'))
+            click(page2, OPEN_INSIGHT)
+            click(page2, named(f'{DRAWER} [role="tab"]', 'Agent'))
+            if page2.evaluate(f'Boolean({query(f"{agent_panel} .agent-turn")})'):
+                raise StepError('agent_turn_displayed_in_other_task')
+            desktop_task = "[...document.querySelectorAll('.task-list button')].find(x => x.textContent.includes('桌面验收'))"
+            click(page2, desktop_task)
+            wait_for(lambda: page2.evaluate(f'({desktop_task})?.classList.contains("active")'), second.job.process, 20)
+            click(page2, query('[data-node-id=api]'))
+            click(page2, OPEN_INSIGHT)
+            wait_for(lambda: page2.evaluate(f'Boolean({query(facts_panel)})'), second.job.process, 20)
+            click(page2, named(f'{DRAWER} [role="tab"]', 'Agent'))
+            wait_for(lambda: page2.evaluate(f'{query(f"{agent_panel} .agent-answer")}?.textContent === "桌面 Agent 回复：切回任务后读取这轮"'),
+                     second.job.process, 20)
+            steps.append({'name': 'cancel_switch', 'status': 'passed',
+                          'evidence': {'cancelled': True, 'reply_retained_by_origin_task': True, 'requests': provider.request_count},
+                          'limitation': ''})
             provider.stop()
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`)?.innerText.includes("准备解读")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '准备解读')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("发送预览")'), second.job.process, 20)
-            click(page2, "[...document.querySelectorAll('[aria-label=\"AI 解读\"] button')].find(x => x.textContent.trim() === '发送并生成')")
-            wait_for(lambda: page2.evaluate('document.querySelector(`[aria-label="AI 解读"]`).innerText.includes("无法连接 AI 服务，请重试。")'), second.job.process, 45)
+            send_chat(page2, second.job.process, '验证离线错误')
+            wait_for(lambda: page2.evaluate(f'{query(agent_panel)}?.innerText.includes("无法连接模型服务，请重试。")'), second.job.process, 45)
             steps.append({'name': 'offline_error', 'status': 'passed', 'evidence': {'message': 'transport'}, 'limitation': ''})
             page2.close()
             page2 = None

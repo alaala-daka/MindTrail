@@ -2,6 +2,8 @@ use std::{path::{Path, PathBuf}, time::Duration};
 use rusqlite::{Connection, TransactionBehavior};
 use crate::protocol::{ProtocolError, temporary_storage_error};
 
+mod insight;
+pub const SCHEMA_VERSION: i64 = 3;
 pub struct Store { pub(crate) path: PathBuf, store_id: String }
 impl Store {
     pub fn open(path: &Path) -> Result<Self, ProtocolError> {
@@ -18,7 +20,7 @@ impl Store {
         conn.busy_timeout(Duration::from_millis(250)).map_err(storage)?;
         // Check the schema version before making any persistent changes.
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(storage)?;
-        if version > 2 { return Err(temporary_storage_error("unsupported database version")); }
+        if version > SCHEMA_VERSION { return Err(temporary_storage_error("unsupported database version")); }
         conn.pragma_update(None, "foreign_keys", "ON").map_err(storage)?;
         let wal: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0)).map_err(storage)?;
         conn.pragma_update(None, "synchronous", "FULL").map_err(storage)?;
@@ -28,7 +30,7 @@ impl Store {
         before_transaction();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(storage)?;
-        if version > 2 { return Err(temporary_storage_error("unsupported database version")); }
+        if version > SCHEMA_VERSION { return Err(temporary_storage_error("unsupported database version")); }
         if version == 0 {
             tx.execute_batch("CREATE TABLE store_meta (store_id TEXT NOT NULL);
 CREATE TABLE sessions (session TEXT COLLATE BINARY NOT NULL PRIMARY KEY, title TEXT NOT NULL, project TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, last_seq INTEGER NOT NULL);
@@ -45,7 +47,17 @@ CREATE TABLE nodes (session TEXT COLLATE BINARY NOT NULL, id TEXT COLLATE BINARY
             let legacy_append: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE mode='append') OR EXISTS(SELECT 1 FROM operations)", [], |r| r.get(0)).map_err(storage)?;
             if legacy_append { return Err(temporary_storage_error("legacy append ownership cannot be verified")); }
             tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS operations_session_seq ON operations(session, seq); CREATE TABLE event_owners (session TEXT COLLATE BINARY NOT NULL, seq INTEGER NOT NULL, operation_id TEXT COLLATE BINARY NOT NULL, PRIMARY KEY(session,seq), UNIQUE(session,operation_id), FOREIGN KEY(session,seq) REFERENCES events(session,seq))").map_err(storage)?;
-            tx.pragma_update(None, "user_version", 2).map_err(storage)?;
+        }
+        if version < SCHEMA_VERSION {
+            tx.execute_batch("CREATE TABLE IF NOT EXISTS interface_analyses (
+                id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL, node TEXT NOT NULL,
+                trigger_seq INTEGER NOT NULL, workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+                generated_at INTEGER NOT NULL, result_json TEXT NOT NULL,
+                UNIQUE(session,node,workspace_id,fingerprint),
+                FOREIGN KEY(session,trigger_seq) REFERENCES events(session,seq),
+                FOREIGN KEY(session,node) REFERENCES nodes(session,id));
+                CREATE INDEX IF NOT EXISTS interface_analysis_cards ON interface_analyses(session,node,trigger_seq)").map_err(storage)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
         }
         tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS operations_session_seq ON operations(session, seq)").map_err(storage)?;
         let store_id = read_identity(&tx)?;
@@ -175,7 +187,7 @@ impl Store {
 fn verify_identity(tx: &Transaction<'_>, expected: &str) -> Result<(), ProtocolError> {
     let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(storage)?;
     let id = read_identity(tx)?;
-    if version != 2 || id != expected { return Err(temporary_storage_error("database identity or version changed")); }
+    if version != SCHEMA_VERSION || id != expected { return Err(temporary_storage_error("database identity or version changed")); }
     Ok(())
 }
 

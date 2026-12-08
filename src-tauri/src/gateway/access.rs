@@ -4,7 +4,7 @@ use super::store::Store;
 /// Coordinates shutdown with work that may outlive its requesting future.
 #[derive(Clone)]
 pub(super) struct StoreAccess(Arc<Inner>);
-struct Inner { state: Mutex<State>, idle: Condvar, permits: Arc<tokio::sync::Semaphore> }
+struct Inner { state: Mutex<State>, idle: Condvar, permits: Arc<tokio::sync::Semaphore>, closed: tokio::sync::watch::Sender<bool> }
 struct State { store: Option<Arc<Store>>, active: usize }
 
 pub(super) struct StoreLease {
@@ -17,7 +17,7 @@ struct Activity(Arc<Inner>);
 
 impl StoreAccess {
     pub(super) fn new(store: Arc<Store>) -> Self {
-        Self(Arc::new(Inner { state: Mutex::new(State { store: Some(store), active: 0 }), idle: Condvar::new(), permits: Arc::new(tokio::sync::Semaphore::new(8)) }))
+        Self(Arc::new(Inner { state: Mutex::new(State { store: Some(store), active: 0 }), idle: Condvar::new(), permits: Arc::new(tokio::sync::Semaphore::new(8)), closed: tokio::sync::watch::Sender::new(false) }))
     }
     pub(super) fn permits(&self) -> Arc<tokio::sync::Semaphore> { self.0.permits.clone() }
     fn acquire(&self) -> Option<StoreLease> {
@@ -33,6 +33,13 @@ impl StoreAccess {
     }
     pub(super) fn close(&self) {
         self.0.state.lock().unwrap_or_else(|e| e.into_inner()).store.take();
+        self.0.closed.send_replace(true);
+    }
+    pub(super) async fn wait_closed(&self) {
+        let _ = self.0.closed.subscribe().wait_for(|closed| *closed).await;
+    }
+    pub(super) fn is_closed(&self) -> bool {
+        *self.0.closed.borrow()
     }
     pub(super) fn wait_idle(&self) {
         self.wait_idle_with_hook(|| {});

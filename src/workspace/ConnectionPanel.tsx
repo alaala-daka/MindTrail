@@ -31,7 +31,7 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
     <div className="connection-actions"><button className="connection-primary" onClick={copy} disabled={!config}><span aria-hidden="true">▣</span> 复制配置</button><button className="connection-secondary" onClick={runCheck} disabled={busy}><span aria-hidden="true">▶</span> {busy ? '检查中…' : '本机自检'}</button></div>
     {check && <div className="connection-result"><p role="status">{check.status === 'passed' ? '本机自检通过。' : '本机自检未通过。'}仅检查本地状态，并未证明 Agent 或 AI 已接入。</p><ul>{check.checks.map(item => <li key={item.name}>{item.name === 'producer' ? '连接程序' : '本地网关'}：{item.status === 'passed' ? '通过' : '未通过'}</li>)}</ul></div>}
     {message && <p role="status" className="connection-message">{message}</p>}
-    <details><summary>上报说明</summary><p>按任务实际进度使用 trace_task_start、trace_intent、trace_api、trace_file、trace_call、trace_done 和 trace_task_done 上报。</p><p>queued 表示已排队，committed 表示已提交；任务结束仍需明确上报。上报内容由 Agent 提供。</p></details>
+    <details><summary>上报说明</summary><p>连接后使用 trace_workspace 上报任务工作区根目录。按实际进度使用 trace_task_start、trace_intent、trace_api、trace_file、trace_call、trace_done 和 trace_task_done 上报。</p><p>queued 表示已排队，committed 表示已提交；任务结束仍需明确上报。上报内容由 Agent 提供。</p></details>
     <details><summary>本机路径</summary>{status ? <><p>数据位置：{status.data_path}</p><p>程序：{status.producer_path ?? '不可用'}</p></> : <p>正在检测本机路径。</p>}</details>
   </section>
 }
