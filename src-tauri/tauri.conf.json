@@ -15,7 +15,8 @@
         "label": "main",
         "title": "MindTrail",
         "width": 1440,
-        "height": 900
+        "height": 900,
+        "decorations": false
       }
     ],
     "security": {

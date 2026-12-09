@@ -6,6 +6,7 @@ import type { TrailEvent } from '../domain/events'
 import type { SessionProjection, TrailNode } from '../domain/project'
 import { getNodeEvidence, resolveCitation } from './evidence'
 import { agentError, agentErrorText, workspaceCandidate, type OpenedReference, type SourceLocation } from './agentClient'
+import { AgentAnswer } from './AgentAnswer'
 import { AgentConversation, AgentReferences, WorkspaceConsent, type TaskAgentProps } from './InsightAgentPanel'
 import { interfaceFacts, type FactCard } from './interfaceFacts'
 import type { InterfaceAgentState } from './useInsightAgent'
@@ -226,7 +227,7 @@ function EventCard({ card, expanded, toggle, analysis, agent, events, onRevealEv
         {saved.map(item => <div className="event-analysis-result" key={item.id}>
           <time dateTime={new Date(item.generatedAt).toISOString()}>{new Date(item.generatedAt).toLocaleString()}</time>
           {item.updated && <span className="agent-status">已有更新</span>}
-          <p>{item.text}</p>
+          <AgentAnswer text={item.text} />
           <AgentReferences agent={agent} events={events} onRevealEvent={onRevealEvent} references={item.references} owner={{ kind: 'analysis', id: item.id }}
             onOpenSource={(location, trigger, load) => onOpenSource(event.seq, location, trigger, load)} />
         </div>)}
