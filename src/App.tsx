@@ -6,6 +6,7 @@ import { Workbench } from './workspace/Workbench'
 import './workspace/workbench.css'
 import { desktopClient, GatewaySync, isTauri, type GatewayClient } from './workspace/gateway'
 import { ConnectionPanel } from './workspace/ConnectionPanel'
+import { HomeTasks } from './workspace/HomeTasks'
 import { insightAgentClient, type InsightAgentClient } from './workspace/agentClient'
 import { inspectionScopePreference, useInsightAgent, type InspectionScope } from './workspace/useInsightAgent'
 import logo from '../src-tauri/icons/128x128.png'
@@ -41,11 +42,13 @@ export default function App({ client = desktopClient, agentClient = insightAgent
   if (welcome) return <main className="app connection-home">
     <header className="home-brand"><img src={logo} alt="" /><h1>MindTrail</h1></header>
     <div className="home-columns">
-      <section className="home-tasks" aria-label="真实任务">
-        <div className="home-tasks-heading"><h2>真实任务</h2><span aria-hidden="true" /></div>
-        <div className="home-task-list">{snapshot?.sessions.length ? snapshot.sessions.map(item => <button className="home-task" key={item.session} onClick={() => { sync.current?.select(item.session); setWelcome(false) }}><span className="home-task-icon" aria-hidden="true">●</span><span>{item.title}</span><span className="home-chevron" aria-hidden="true">›</span></button>) : <p className="home-empty">暂无真实任务</p>}</div>
-        <button className="home-demo" onClick={() => { sync.current?.select(null); dispatch({ type: 'switchTask', scenario: scenarios[0] }); setWelcome(false) }}>打开演示</button>
-      </section>
+      <HomeTasks key={snapshot?.storeId} sessions={snapshot?.sessions ?? []}
+        onOpen={session => { sync.current?.select(session); setWelcome(false) }}
+        onDemo={() => { sync.current?.select(null); dispatch({ type: 'switchTask', scenario: scenarios[0] }); setWelcome(false) }}
+        onDelete={client.deleteSessions && snapshot?.storeId ? async sessions => {
+          if (!sync.current) throw new Error('gateway_unavailable')
+          await sync.current.deleteSessions(snapshot.storeId!, sessions)
+        } : undefined} />
       <ConnectionPanel />
     </div>
   </main>

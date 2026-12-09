@@ -493,6 +493,30 @@ pub(crate) async fn list_sessions(window: tauri::WebviewWindow, state: tauri::St
     Ok(SessionsResponse { store_id, sessions })
 }
 #[tauri::command]
+pub(crate) async fn delete_sessions(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, std::sync::Arc<DesktopState>>,
+    service: tauri::State<'_, std::sync::Arc<crate::semantic::service::SemanticService>>,
+    store_id: String,
+    sessions: Vec<String>,
+) -> Result<(), String> {
+    require_workbench(&window)?;
+    let (reader, current) = state.snapshot()?;
+    if current != store_id { return Err("gateway_unavailable".into()); }
+    let state = state.inner().clone();
+    let service = service.inner().clone();
+    reader.insight(move |store| {
+        store.delete_completed_sessions(&sessions, |tx| {
+            state.with_current_store(&store_id, || {
+                tx.commit().map_err(|_| "gateway_unavailable")?;
+                service.forget_sessions(&store_id, &sessions);
+                Ok(())
+            })
+        })
+    }).await.map_err(str::to_owned)
+}
+
+#[tauri::command]
 pub(crate) async fn read_events(window: tauri::WebviewWindow, state: tauri::State<'_, std::sync::Arc<DesktopState>>, session: String, since: u64, limit: u16) -> Result<EventsResponse, String> {
     require_workbench(&window)?;
     let (reader, store_id) = state.snapshot()?;

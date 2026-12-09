@@ -69,6 +69,7 @@ export function agentErrorText(error: string): string {
     unauthorized: '模型服务未接受当前密钥，请检查模型设置。',
     rate_limited: '模型服务请求过多，请稍后重试。',
     provider_unavailable: '模型服务暂时不可用，请重试。',
+    provider_rejected: '模型服务拒绝了请求，请检查 API 地址、模型 ID 和工具调用支持。',
     invalid_output: '模型返回了无法读取的结果，请重试。',
     gateway_unavailable: '暂时无法读取任务，请重试。',
     invalid_context: '当前任务或节点无法用于此请求。',

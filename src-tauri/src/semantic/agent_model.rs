@@ -31,6 +31,8 @@ fn decode<T: serde::de::DeserializeOwned>(s: &str) -> AgentResult<T> {
 #[serde(deny_unknown_fields)]
 struct Call {
     id: String,
+    #[serde(rename="index")]
+    _index: Option<u64>,
     #[serde(rename="type")]
     kind: String,
     function: Function,
@@ -218,6 +220,11 @@ async fn rounds(provider: &dyn SemanticProvider, scope: &ModelScope<'_>,
                         match e {
                             SemanticError::Timeout => "timeout",
                             SemanticError::InvalidOutput => "invalid_output",
+                            SemanticError::Unauthorized => "unauthorized",
+                            SemanticError::RateLimited => "rate_limited",
+                            SemanticError::ProviderUnavailable => "provider_unavailable",
+                            SemanticError::ProviderRejected => "provider_rejected",
+                            SemanticError::InputTooLarge => "input_too_large",
                             _ => "transport",
                         })?;
         scope.verify().await?;
@@ -227,9 +234,12 @@ async fn rounds(provider: &dyn SemanticProvider, scope: &ModelScope<'_>,
             return Err("invalid_output");
         }
         match choice["finish_reason"].as_str() {
-            Some("stop") if m["tool_calls"].is_null() => {
-                let out: Final =
-                    decode(m["content"].as_str().ok_or("invalid_output")?)?;
+            Some("stop") if m["tool_calls"].is_null() ||
+                m["tool_calls"].as_array().is_some_and(Vec::is_empty) => {
+                let content = m["content"].as_str().ok_or("invalid_output")?.trim();
+                let content = content.strip_prefix("```json").or_else(|| content.strip_prefix("```"))
+                    .and_then(|body| body.strip_suffix("```")).unwrap_or(content);
+                let out: Final = decode(content)?;
                 if out.text.trim().is_empty() ||
                                 out.text.chars().count() > 6000 ||
                             out.reference_ids.is_empty() || out.reference_ids.len() > 16
@@ -261,15 +271,17 @@ async fn rounds(provider: &dyn SemanticProvider, scope: &ModelScope<'_>,
                         call_ids.len() + raw.len() > 12 {
                     return Err("invalid_output");
                 }
-                messages.push(json!({"role":"assistant","content":null,"tool_calls":raw}));
-                for v in raw {
-                    let call: Call =
-                        serde_json::from_value(v.clone()).map_err(|_|
-                                    "invalid_output")?;
+                let calls = raw.iter().map(|value| serde_json::from_value::<Call>(value.clone()))
+                    .collect::<Result<Vec<_>, _>>().map_err(|_| "invalid_output")?;
+                let mut assistant = json!({"role":"assistant","content":m["content"],"tool_calls":raw});
+                if m["reasoning_content"].is_string() { assistant["reasoning_content"] = m["reasoning_content"].clone(); }
+                if m["native_content"].is_array() { assistant["native_content"] = m["native_content"].clone(); }
+                messages.push(assistant);
+                for call in calls {
                     if call.kind != "function" || call.id.is_empty() ||
                                     call.id.len() > 128 ||
                                 !call.id.bytes().all(|b|
-                                            b.is_ascii_alphanumeric() || matches!(b,b'_'|b'-')) ||
+                                            b.is_ascii_alphanumeric() || matches!(b,b'_'|b'-'|b'.'|b':')) ||
                             !call_ids.insert(call.id.clone()) {
                         return Err("invalid_output");
                     }
@@ -304,7 +316,7 @@ async fn rounds(provider: &dyn SemanticProvider, scope: &ModelScope<'_>,
                             }.to_string();
                     bytes += data.len();
                     if bytes > 64 * 1024 { return Err("invalid_output"); }
-                    messages.push(json!({"role":"tool","tool_call_id":call.id,"content":data}));
+                    messages.push(json!({"role":"tool","tool_call_id":call.id,"name":call.function.name,"content":data}));
                 }
             }
             _ => return Err("invalid_output"),

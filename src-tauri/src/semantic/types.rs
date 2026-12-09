@@ -49,7 +49,7 @@ pub struct SemanticResult { pub context: SemanticContext, pub provider: String, 
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum SemanticError { NotConfigured, InvalidConfig, GatewayUnavailable, IdentityChanged, InvalidContext, InvalidWorkspace, InputTooLarge, InsufficientEvidence, Busy, Cancelled, Timeout, Transport, Unauthorized, RateLimited, ProviderUnavailable, InvalidOutput, InvalidReference }
+pub enum SemanticError { NotConfigured, InvalidConfig, GatewayUnavailable, IdentityChanged, InvalidContext, InvalidWorkspace, InputTooLarge, InsufficientEvidence, Busy, Cancelled, Timeout, Transport, Unauthorized, RateLimited, ProviderUnavailable, ProviderRejected, InvalidOutput, InvalidReference }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

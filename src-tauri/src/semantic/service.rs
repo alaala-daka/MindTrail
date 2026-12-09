@@ -24,6 +24,10 @@ fn now() -> Result<u64, SemanticError> { SystemTime::now().duration_since(UNIX_E
 fn random_id() -> Result<String, SemanticError> { let mut bytes = [0u8; 32]; getrandom::fill(&mut bytes).map_err(|_| SemanticError::InvalidConfig)?; Ok(bytes.iter().map(|b| format!("{b:02x}")).collect()) }
 fn key(input: &SemanticInput, config: &ProviderConfig) -> CacheKey { CacheKey { context: input.context.clone(), provider: config.provider.clone(), model: config.model.clone(), endpoint: config.endpoint.clone(), epoch: config.epoch, prompt_version: PROMPT_VERSION.into() } }
 impl SemanticService {
+    pub(crate) fn forget_sessions(&self, store_id: &str, sessions: &[String]) {
+        self.agent.forget_sessions(store_id, sessions);
+    }
+
     pub fn status(&self) -> Result<ProviderStatus, SemanticError> {
         let state = self.state.lock().map_err(|_| SemanticError::Busy)?;
         if let Some(error) = state.config_error { return Err(error); }

@@ -51,6 +51,7 @@ fn app_builder_with_state(
         .invoke_handler(tauri::generate_handler![
             gateway::desktop::gateway_status,
             gateway::desktop::list_sessions,
+            gateway::desktop::delete_sessions,
             gateway::desktop::read_events,
             semantic::commands::semantic_status,
             semantic::commands::semantic_settings,

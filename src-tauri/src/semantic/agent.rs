@@ -108,6 +108,18 @@ impl AgentService {
         s.config = config;
         for (_, binding) in s.bindings.drain() { binding.tree.revoke(); }
     }
+    pub(crate) fn forget_sessions(&self, store_id: &str, sessions: &[String]) {
+        let mut state = self.lock();
+        for session in sessions {
+            let task = TaskKey { store_id: store_id.to_owned(), session_id: session.clone() };
+            if let Some(binding) = state.bindings.remove(&task) { binding.tree.revoke(); }
+            state.turns.remove(&task);
+            for slot in state.slots.values().filter(|slot| slot.ctx.task() == task) {
+                slot.stop.send_replace(true);
+            }
+        }
+    }
+
     pub fn cancel_all(&self) {
         for slot in
             self.lock().slots.values().filter(|slot| slot.published.is_none())
@@ -179,7 +191,9 @@ impl AgentService {
                 });
         }
         let (stop, token) = watch::channel(false);
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let timeout = authorization.as_ref().map_or(Duration::from_secs(60),
+            |(config, _)| config.implementation.tool_timeout());
+        let deadline = Instant::now() + timeout;
         s.slots.insert(id.into(),
             Slot {
                 ctx: ctx.clone(),

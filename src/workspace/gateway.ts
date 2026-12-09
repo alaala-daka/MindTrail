@@ -9,12 +9,14 @@ export type GatewayClient = {
   sessions(after: string | null, limit: number): Promise<{ store_id: string; sessions: Summary[] }>
   events(session: string, since: number, limit: number): Promise<{ store_id: string; page: { events: TrailEvent[]; last_seq: number; status: string } }>
   subscribe(callback: (session: string) => void): Promise<() => void>
+  deleteSessions?(storeId: string, sessions: string[]): Promise<void>
 }
 export const desktopClient: GatewayClient = {
   status: () => invoke('gateway_status'),
   sessions: (after, limit) => invoke('list_sessions', { after, limit }),
   events: (session, since, limit) => invoke('read_events', { session, since, limit }),
   subscribe: callback => listen<string>('mindtrail:session-updated', event => callback(event.payload)),
+  deleteSessions: (storeId, sessions) => invoke('delete_sessions', { storeId, sessions }),
 }
 export { isTauri }
 export type Snapshot = { storeId: string | null; sessions: Summary[]; selected: string | null; events: TrailEvent[]; watermark: number; status: string | null; error: string | null; changedStore: boolean }
@@ -30,6 +32,7 @@ export class GatewaySync {
   private pending = { status: false, list: false, events: false }
   private errors = { status: null as string | null, list: null as string | null, events: null as string | null }
   private storeGeneration = 0
+  private listGeneration = 0
   private stopped = false
   private timer?: ReturnType<typeof setInterval>
   private unlisten?: () => void
@@ -50,6 +53,20 @@ export class GatewaySync {
     this.emit(); this.refresh()
   }
   refresh() { this.schedule('status') }
+  async deleteSessions(storeId: string, sessions: string[]) {
+    if (!this.client.deleteSessions || storeId !== this.state.storeId) throw new Error('gateway_unavailable')
+    try {
+      await this.client.deleteSessions(storeId, sessions)
+      if (this.stopped || storeId !== this.state.storeId) return
+      this.listGeneration++
+      const deleted = new Set(sessions)
+      this.state = { ...this.state, sessions: this.state.sessions.filter(item => !deleted.has(item.session)) }
+      if (this.state.selected && deleted.has(this.state.selected)) this.select(null)
+      else this.emit()
+    } finally {
+      this.refresh()
+    }
+  }
   private schedule(kind: 'status' | 'list' | 'events') {
     if (this.stopped) return
     if (this.running[kind]) { this.pending[kind] = true; return }
@@ -57,8 +74,9 @@ export class GatewaySync {
   }
   private async run(kind: 'status' | 'list' | 'events') {
     this.running[kind] = true
-    const generation = this.generation, storeGeneration = this.storeGeneration
-    const valid = () => !this.stopped && (kind === 'status' || (storeGeneration === this.storeGeneration && (kind !== 'events' || generation === this.generation)))
+    const generation = this.generation, storeGeneration = this.storeGeneration, listGeneration = this.listGeneration
+    const valid = () => !this.stopped && (kind === 'status' || (storeGeneration === this.storeGeneration &&
+      (kind === 'list' ? listGeneration === this.listGeneration : generation === this.generation)))
     try {
       if (kind === 'status') {
         const status = await this.client.status(); if (!valid()) return
