@@ -3,6 +3,16 @@ import { isTauri } from './gateway'
 import { insightAgentClient, type InsightAgentClient, type ProviderStatus, type SavedSettings } from './agentClient'
 import type { InspectionScope } from './useInsightAgent'
 
+function apiProtocol(baseUrl: string) {
+  try {
+    const address = new URL(baseUrl.trim())
+    if (address.hostname === 'api.anthropic.com' || address.pathname.replace(/\/+$/, '').endsWith('/messages')) {
+      return 'Anthropic Messages'
+    }
+  } catch { /* An incomplete address is validated when saving. */ }
+  return 'OpenAI Chat Completions'
+}
+
 export function ModelSettings({ onClose, onSaved, scope = 'interface', onScopeChange, client = insightAgentClient, desktop = isTauri() }: {
   onClose: () => void
   onSaved?: (status: ProviderStatus) => void
@@ -73,10 +83,10 @@ export function ModelSettings({ onClose, onSaved, scope = 'interface', onScopeCh
             <p>后台检查仅用于当前运行中的真实任务。</p>
           </fieldset>}
           <form className="settings-card" onSubmit={save}>
-            <div className="settings-card-title"><div><h4>自定义模型 API</h4><p>连接兼容 OpenAI Chat Completions 的模型服务。</p></div><span className="settings-protocol">HTTPS</span></div>
+            <div className="settings-card-title"><div><h4>模型 API</h4><p>支持 DeepSeek、Kimi、GLM、GPT 和 Claude。</p></div><span className="settings-protocol">HTTPS</span></div>
             <label><span id="model-api-address">API 地址</span><input aria-labelledby="model-api-address" aria-describedby="model-api-address-help" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} type="url" placeholder="https://api.example.com/v1" required autoComplete="url" /><small id="model-api-address-help">填写服务的 API 基础地址，须使用 HTTPS。</small></label>
-            <label>API 协议<input value="OpenAI Chat Completions" readOnly /></label>
-            <label><span id="model-name">模型名称</span><input aria-labelledby="model-name" aria-describedby="model-name-help" value={model} onChange={event => setModel(event.target.value)} placeholder="例如：模型 ID" required autoComplete="off" /><small id="model-name-help">模型需支持工具调用和 JSON object 响应格式。</small></label>
+            <label>API 协议<input value={apiProtocol(baseUrl)} readOnly /></label>
+            <label><span id="model-name">模型名称</span><input aria-labelledby="model-name" aria-describedby="model-name-help" value={model} onChange={event => setModel(event.target.value)} placeholder="例如：模型 ID" required autoComplete="off" /><small id="model-name-help">填写服务商提供的模型 ID，并选择支持工具调用的模型。</small></label>
             <label><span id="model-key">API 密钥</span><input aria-labelledby="model-key" aria-describedby="model-key-help" value={apiKey} onChange={event => setApiKey(event.target.value)} type="password" placeholder={saved?.has_saved_key ? '已保存，留空则保留原密钥' : '输入 API 密钥'} required={!saved?.has_saved_key} autoComplete="off" /><small id="model-key-help">更改 API 地址时，请重新输入密钥。</small></label>
             <div className="settings-note">配置保存在当前 Windows 用户的凭据管理器中。保存模型配置后，请重新确认任务工作区的源码授权。</div>
             {!desktop && <p className="settings-message">浏览器预览无法配置模型，请在桌面应用中设置。</p>}

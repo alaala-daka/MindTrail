@@ -3,7 +3,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use crate::protocol::{ProtocolError, temporary_storage_error};
 
 mod insight;
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 pub struct Store { pub(crate) path: PathBuf, store_id: String }
 impl Store {
     pub fn open(path: &Path) -> Result<Self, ProtocolError> {
@@ -48,7 +48,7 @@ CREATE TABLE nodes (session TEXT COLLATE BINARY NOT NULL, id TEXT COLLATE BINARY
             if legacy_append { return Err(temporary_storage_error("legacy append ownership cannot be verified")); }
             tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS operations_session_seq ON operations(session, seq); CREATE TABLE event_owners (session TEXT COLLATE BINARY NOT NULL, seq INTEGER NOT NULL, operation_id TEXT COLLATE BINARY NOT NULL, PRIMARY KEY(session,seq), UNIQUE(session,operation_id), FOREIGN KEY(session,seq) REFERENCES events(session,seq))").map_err(storage)?;
         }
-        if version < SCHEMA_VERSION {
+        if version < 3 {
             tx.execute_batch("CREATE TABLE IF NOT EXISTS interface_analyses (
                 id TEXT NOT NULL PRIMARY KEY, session TEXT NOT NULL, node TEXT NOT NULL,
                 trigger_seq INTEGER NOT NULL, workspace_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
@@ -57,6 +57,11 @@ CREATE TABLE nodes (session TEXT COLLATE BINARY NOT NULL, id TEXT COLLATE BINARY
                 FOREIGN KEY(session,trigger_seq) REFERENCES events(session,seq),
                 FOREIGN KEY(session,node) REFERENCES nodes(session,id));
                 CREATE INDEX IF NOT EXISTS interface_analysis_cards ON interface_analyses(session,node,trigger_seq)").map_err(storage)?;
+        }
+        if version < 4 {
+            tx.execute_batch("CREATE TABLE deleted_sessions (
+                session TEXT COLLATE BINARY NOT NULL PRIMARY KEY, last_seq INTEGER NOT NULL
+            )").map_err(storage)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(storage)?;
         }
         tx.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS operations_session_seq ON operations(session, seq)").map_err(storage)?;
@@ -82,6 +87,61 @@ pub(super) fn test_writer_pragmas(path: &Path) -> (String, i64) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    #[test]
+    fn deletes_completed_tasks_atomically_and_rejects_replay() {
+        let path = std::env::temp_dir().join(format!("mindtrail-delete-{}.sqlite",
+            crate::semantic::agent_types::opaque_id().unwrap()));
+        let store = Store::open(&path).unwrap();
+        let start = serde_json::json!({"v":1,"session":"append","operation_id":"start",
+            "ts":"2026-01-01T00:00:00Z","type":"task.start",
+            "payload":{"title":"T","goal":"G","project":"P"}});
+        let api = serde_json::json!({"v":1,"session":"append","operation_id":"api",
+            "ts":"2026-01-01T00:00:00Z","type":"api.expose",
+            "payload":{"id":"api","kind":"fn","signature":"run()"}});
+        let done = serde_json::json!({"v":1,"session":"append","operation_id":"done",
+            "ts":"2026-01-01T00:00:00Z","type":"task.done","payload":{}});
+        let append = crate::protocol::decode_append(
+            serde_json::json!([start, api, done]).to_string().as_bytes()).unwrap();
+        store.write_append(&append).unwrap();
+        let explicit = |session: &str, count: usize| {
+            let rows: Vec<Value> = [start.clone(), api.clone(), done.clone()].into_iter()
+                .take(count).enumerate().map(|(index, mut row)| {
+                    row.as_object_mut().unwrap().remove("operation_id");
+                    row["session"] = session.into();
+                    row["seq"] = (index + 1).into();
+                    row
+                }).collect();
+            crate::protocol::decode_explicit(serde_json::to_vec(&rows).unwrap().as_slice()).unwrap()
+        };
+        let finished = explicit("explicit", 3);
+        store.write_explicit(&finished).unwrap();
+        store.write_explicit(&explicit("running", 1)).unwrap();
+        let conn = write_connection(&path).unwrap();
+        conn.execute("INSERT INTO interface_analyses VALUES
+            ('result','append','api',2,'workspace','fingerprint',1,'{}')", []).unwrap();
+        let commit = |tx: Transaction<'_>| tx.commit().map_err(|_| "gateway_unavailable");
+        assert_eq!(store.delete_completed_sessions(&["append".into(), "running".into()], commit),
+            Err("task_running"));
+        assert_eq!(store.sessions(None, 200).unwrap().len(), 3);
+        let selected = ["append".into(), "explicit".into()];
+        store.delete_completed_sessions(&selected, commit).unwrap();
+        store.delete_completed_sessions(&selected, commit).unwrap();
+        for table in ["sessions", "events", "nodes", "operations", "event_owners", "interface_analyses"] {
+            let remaining: u64 = conn.query_row(
+                &format!("SELECT count(*) FROM {table} WHERE session IN ('append','explicit')"),
+                [], |row| row.get(0)).unwrap();
+            assert_eq!(remaining, 0, "{table}");
+        }
+        assert_eq!(store.sessions(None, 200).unwrap()[0].session, "running");
+        drop(conn);
+        drop(store);
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.write_append(&append).unwrap_err().code, "task_closed");
+        assert_eq!(reopened.write_explicit(&finished).unwrap_err().code, "task_closed");
+        drop(reopened);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn version_is_rechecked_after_another_transaction() {
         let mut random = [0u8; 16]; getrandom::fill(&mut random).unwrap();
@@ -166,15 +226,50 @@ fn persist<R>(tx: &Transaction<'_>, plan: WritePlan<R>) -> Result<R, ProtocolErr
     Ok(plan.receipt)
 }
 impl Store {
+    pub(crate) fn delete_completed_sessions(
+        &self,
+        sessions: &[String],
+        finish: impl FnOnce(Transaction<'_>) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        if sessions.is_empty() { return Err("invalid_selection"); }
+        let unavailable = |_| "gateway_unavailable";
+        let mut conn = write_connection(&self.path).map_err(unavailable)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|_| "gateway_unavailable")?;
+        verify_identity(&tx, &self.store_id).map_err(unavailable)?;
+        for session in sessions {
+            let Some(current) = snapshot(&tx, session).map_err(unavailable)? else {
+                if deleted_session_seq(&tx, session).map_err(unavailable)?.is_some() { continue; }
+                return Err("task_missing");
+            };
+            if current.metadata.status != SessionStatus::Done { return Err("task_running"); }
+            tx.execute("INSERT INTO deleted_sessions VALUES (?1, ?2)",
+                params![session, current.metadata.last_seq]).map_err(|_| "gateway_unavailable")?;
+            for sql in [
+                "DELETE FROM interface_analyses WHERE session=?1",
+                "DELETE FROM operations WHERE session=?1",
+                "DELETE FROM event_owners WHERE session=?1",
+                "DELETE FROM nodes WHERE session=?1",
+                "DELETE FROM events WHERE session=?1",
+                "DELETE FROM sessions WHERE session=?1",
+            ] {
+                tx.execute(sql, [session]).map_err(|_| "gateway_unavailable")?;
+            }
+        }
+        finish(tx)
+    }
+
     pub fn write_explicit(&self, batch: &ExplicitBatch) -> Result<ExplicitReceipt,ProtocolError> {
         let mut c=write_connection(&self.path)?; let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
         verify_identity(&tx, &self.store_id)?;
+        reject_deleted_session(&tx, batch.items()[0].session())?;
         let snap=snapshot(&tx,batch.items()[0].session())?; let plan=plan_explicit(batch,snap.as_ref().map(|s| s as &dyn SessionSnapshot))?; drop(snap);
         let receipt=persist(&tx,plan)?; tx.commit().map_err(storage)?; Ok(receipt)
     }
     pub fn write_append(&self, batch: &AppendBatch) -> Result<AppendReceipt,ProtocolError> {
         let mut c=write_connection(&self.path)?; let tx=c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
         verify_identity(&tx, &self.store_id)?;
+        reject_deleted_session(&tx, batch.items()[0].session())?;
         let snap=snapshot(&tx,batch.items()[0].session())?; let plan=plan_append(batch,snap.as_ref().map(|s| s as &dyn SessionSnapshot))?; drop(snap);
         let receipt=persist(&tx,plan)?;
         #[cfg(test)] super::recovery::checkpoint("before_commit");
@@ -182,6 +277,19 @@ impl Store {
         #[cfg(test)] super::recovery::checkpoint("after_commit");
         Ok(receipt)
     }
+}
+
+fn deleted_session_seq(tx: &Transaction<'_>, session: &str) -> Result<Option<u64>, ProtocolError> {
+    tx.query_row("SELECT last_seq FROM deleted_sessions WHERE session=?1",
+        [session], |row| row.get(0)).optional().map_err(storage)
+}
+
+fn reject_deleted_session(tx: &Transaction<'_>, session: &str) -> Result<(), ProtocolError> {
+    if let Some(last_seq) = deleted_session_seq(tx, session)? {
+        return Err(ProtocolError { code: "task_closed", message: "Task was deleted".into(),
+            index: Some(0), last_seq: Some(last_seq), expected_seq: None, offending_seq: None, status: 409 });
+    }
+    Ok(())
 }
 
 fn verify_identity(tx: &Transaction<'_>, expected: &str) -> Result<(), ProtocolError> {

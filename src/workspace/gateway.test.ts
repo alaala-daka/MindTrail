@@ -7,6 +7,44 @@ import { getNodeEvidence } from './evidence'
 const event = (seq: number): TrailEvent => ({ v: 1, session: 's', seq, ts: '2026-01-01T00:00:00Z', type: 'task.start', payload: { title: 'x', goal: 'x', project: 'x' } })
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 describe('GatewaySync', () => {
+  it('discards a session listing started before a successful batch deletion', async () => {
+    const task = { session: 's', title: 'Task', project: '', status: 'done', last_seq: 1 }
+    let sessions = [task]
+    let release: ((value: Awaited<ReturnType<GatewayClient['sessions']>>) => void) | undefined
+    let holdListing = false
+    const client: GatewayClient = {
+      status: async () => ({ status: 'ready', store_id: 'one' }),
+      sessions: async () => {
+        if (!holdListing) return { store_id: 'one', sessions }
+        holdListing = false
+        return new Promise(resolve => { release = resolve })
+      },
+      events: async () => ({ store_id: 'one', page: { events: [event(1)], last_seq: 1, status: 'done' } }),
+      subscribe: async () => () => {},
+      deleteSessions: async () => { sessions = [] },
+    }
+    const seen: Snapshot[] = []
+    const sync = new GatewaySync(client, value => { seen.push(value) })
+    try {
+      await sync.start()
+      await flush()
+      sync.select(task.session)
+      await flush()
+      holdListing = true
+      sync.refresh()
+      await flush()
+      expect(release).toBeDefined()
+      await sync.deleteSessions('one', [task.session])
+      const afterDelete = seen.length - 1
+      expect(seen[afterDelete]).toMatchObject({ sessions: [], selected: null, events: [] })
+      release?.({ store_id: 'one', sessions: [task] })
+      await flush()
+      expect(seen.slice(afterDelete).every(value => value.sessions.length === 0)).toBe(true)
+    } finally {
+      sync.stop()
+    }
+  })
+
   it('retains the highest observed watermark through errors and clears it for another identity', async () => {
     let store = 'one', advanced = false, fail = false
     const client: GatewayClient = {

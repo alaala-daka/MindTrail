@@ -14,7 +14,7 @@ fn version_two_migrates_without_replacing_the_store_or_receipt() {
     )).unwrap();
     store.write_explicit(&batch).unwrap();
     let conn = rusqlite::Connection::open(&p).unwrap();
-    conn.execute_batch("DROP TABLE IF EXISTS interface_analyses; PRAGMA user_version=2").unwrap();
+    conn.execute_batch("DROP TABLE IF EXISTS deleted_sessions; DROP TABLE IF EXISTS interface_analyses; PRAGMA user_version=2").unwrap();
     drop(conn);
     let upgraded = Store::open(&p).unwrap();
     assert_eq!(upgraded.store_id(), id);
@@ -266,7 +266,7 @@ fn legacy_migration_rejects_unverifiable_append_and_preserves_data() {
     let a=append_batch(&[append_json("s","1","task.start",r#"{"title":"T","goal":"G","project":"P"}"#)]);
     store.write_append(&a).unwrap(); drop(store);
     let c=rusqlite::Connection::open(&p).unwrap();
-    c.execute_batch("DROP TABLE event_owners; PRAGMA user_version=1").unwrap(); drop(c);
+    c.execute_batch("DROP TABLE deleted_sessions; DROP TABLE event_owners; PRAGMA user_version=1").unwrap(); drop(c);
     assert_eq!(Store::open(&p).err().unwrap().status(),503);
     let c=rusqlite::Connection::open(&p).unwrap();
     assert_eq!(c.pragma_query_value(None,"user_version",|r|r.get::<_,i64>(0)).unwrap(),1);
@@ -287,7 +287,7 @@ fn legacy_explicit_history_survives_migration_and_reopen() {
     let before=store.events("legacy",0,10).unwrap();
     drop(store);
     let c=rusqlite::Connection::open(&p).unwrap();
-    c.execute_batch("DROP TABLE event_owners; DROP INDEX operations_session_seq; PRAGMA user_version=1").unwrap();
+    c.execute_batch("DROP TABLE deleted_sessions; DROP TABLE event_owners; DROP INDEX operations_session_seq; PRAGMA user_version=1").unwrap();
     drop(c);
     let migrated=Store::open(&p).unwrap();
     assert_eq!(migrated.store_id(),id);

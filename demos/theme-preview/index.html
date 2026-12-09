@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MindTrail 配色方案对比</title>
+<style>
+/* ============ 对比页自身（中性灰，不干扰判断） ============ */
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#e4e4e4;color:#141414;font:13px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+.demo-bar{position:sticky;top:0;z-index:50;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 16px;background:#ffffff;border-bottom:1px solid #d4d4d4}
+.demo-bar h1{margin:0 16px 0 0;font-size:14px;font-weight:650}
+.demo-tab{display:flex;align-items:baseline;gap:7px;padding:6px 12px;border:1px solid #d4d4d4;border-radius:7px;background:#ffffff;font:inherit;cursor:pointer}
+.demo-tab small{color:#8c8b89;font-size:11px}
+.demo-tab[aria-pressed=true]{background:#141414;border-color:#141414;color:#ffffff}
+.demo-tab[aria-pressed=true] small{color:#b8bdbb}
+.demo-sep{width:1px;height:22px;background:#d4d4d4}
+.demo-note{margin-left:auto;color:#636261;font-size:12px}
+.demo-stage{padding:18px}
+.scheme-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 14px;margin:0 0 10px;padding:0 2px}
+.scheme-head h2{margin:0;font-size:16px}
+.scheme-head .prior{padding:2px 8px;border-radius:999px;background:#141414;color:#fff;font-size:11px;font-weight:600}
+.scheme-head p{margin:0;color:#4a4a4a}
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;margin:0 0 12px}
+.swatch{display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid #d4d4d4;border-radius:6px;background:#fff}
+.swatch i{flex:none;width:20px;height:20px;border-radius:4px;border:1px solid rgba(0,0,0,.14)}
+.swatch b{font-weight:600;font-size:11px}
+.swatch code{color:#636261;font-size:10.5px}
+.compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(680px,1fr));gap:18px;align-items:start}
+.compare .swatches{display:none}
+.compare .scheme-head h2{font-size:14px}
+.mock-wrap{overflow:hidden;border:1px solid #c9c9c9;border-radius:10px;background:#fff}
+
+/* ============ 方案 token ============ */
+[data-scheme=base]{
+  --bg-app:#0d1219;--bg-panel:#11161e;--bg-raised:#1a222d;--bg-inset:#10151d;
+  --bg-hover:#202837;--bg-selected:#252338;
+  --border:#222b36;--border-strong:#354252;
+  --text:#e8edf4;--text-2:#aab5c4;--text-3:#8793a3;
+  --accent:#a99cff;--accent-fill:#9470ef;--accent-on:#ffffff;--accent-soft:#302a48;--accent-mid:#514675;
+  --focus:#9b8cff;--dot:#263240;--scroll-track:#10151d;--scroll-thumb:#566277;
+  --overlay:rgba(7,10,16,.74);
+  --ok:#78d59b;--ok-soft:#1b2b26;--run:#e8bd71;--run-soft:#2e271c;
+  --err:#ffb6b6;--err-soft:#523036;--info:#83d6e1;--info-soft:#16303a;
+  --kind-task:#a99cff;--kind-capability:#a99cff;--kind-api:#70c8cf;--kind-file:#d5ab70;--kind-group:#aab5c4;
+  --edge:#64748b;--edge-active:#a99cff;--edge-label:#aab5c4;--edge-label-bg:#0d1219;
+  --shadow:0 24px 90px rgba(0,0,0,.67);
+}
+[data-scheme=a]{
+  --bg-app:#ffffff;--bg-panel:#f6f6f6;--bg-raised:#ffffff;--bg-inset:#f6f6f6;
+  --bg-hover:#f2f4f2;--bg-selected:#ebf7f0;
+  --border:#e6e6e6;--border-strong:#d5dbd8;
+  --text:#141414;--text-2:#636261;--text-3:#8c8b89;
+  --accent:#4b6f5a;--accent-fill:#4b6f5a;--accent-on:#ffffff;--accent-soft:#ebf7f0;--accent-mid:#b3ddc2;
+  --focus:#4b6f5a;--dot:#e6e6e6;--scroll-track:#f6f6f6;--scroll-thumb:#c9cdcb;
+  --overlay:rgba(20,20,20,.18);
+  --ok:#4b6f5a;--ok-soft:#ebf7f0;--run:#9a6a3c;--run-soft:#fff1e0;
+  --err:#b4545a;--err-soft:#fdeaea;--info:#2f6fd0;--info-soft:#eaf2fd;
+  --kind-task:#4b6f5a;--kind-capability:#2f7f86;--kind-api:#2f6fd0;--kind-file:#9a6a3c;--kind-group:#8c8b89;
+  --edge:#c3c8c6;--edge-active:#4b6f5a;--edge-label:#636261;--edge-label-bg:#ffffff;
+  --shadow:0 24px 90px rgba(20,20,20,.16);
+}
+[data-scheme=b]{
+  --bg-app:#f6f6f6;--bg-panel:#f6f6f6;--bg-raised:#ffffff;--bg-inset:#ffffff;
+  --bg-hover:#ededed;--bg-selected:#e8ecea;
+  --border:#e6e6e6;--border-strong:#d5dbd8;
+  --text:#141414;--text-2:#636261;--text-3:#8c8b89;
+  --accent:#4b6f5a;--accent-fill:#4b6f5a;--accent-on:#ffffff;--accent-soft:#ebf7f0;--accent-mid:#b3ddc2;
+  --focus:#4b6f5a;--dot:#e0e2e1;--scroll-track:#f6f6f6;--scroll-thumb:#c9cdcb;
+  --overlay:rgba(20,20,20,.18);
+  --ok:#4b6f5a;--ok-soft:#ebf7f0;--run:#9a6a3c;--run-soft:#fff1e0;
+  --err:#b4545a;--err-soft:#fdeaea;--info:#2f6fd0;--info-soft:#eaf2fd;
+  --kind-task:#4b6f5a;--kind-capability:#2f7f86;--kind-api:#2f6fd0;--kind-file:#9a6a3c;--kind-group:#8c8b89;
+  --edge:#c3c8c6;--edge-active:#4b6f5a;--edge-label:#636261;--edge-label-bg:#f6f6f6;
+  --shadow:0 24px 90px rgba(20,20,20,.16);
+}
+[data-scheme=c]{
+  --bg-app:#ffffff;--bg-panel:#f6f6f6;--bg-raised:#ffffff;--bg-inset:#f6f6f6;
+  --bg-hover:#f2f4f2;--bg-selected:#ebf7f0;
+  --border:#e6e6e6;--border-strong:#b3ddc2;
+  --text:#141414;--text-2:#636261;--text-3:#8c8b89;
+  --accent:#2f5240;--accent-fill:#2f5240;--accent-on:#ffffff;--accent-soft:#ebf7f0;--accent-mid:#b3ddc2;
+  --focus:#4b6f5a;--dot:#e6e6e6;--scroll-track:#f6f6f6;--scroll-thumb:#b3ddc2;
+  --overlay:rgba(20,20,20,.18);
+  --ok:#2f5240;--ok-soft:#ebf7f0;--run:#9a6a3c;--run-soft:#fff1e0;
+  --err:#b4545a;--err-soft:#fdeaea;--info:#2f6fd0;--info-soft:#eaf2fd;
+  --kind-task:#2f5240;--kind-capability:#3f6f5c;--kind-api:#2f6fd0;--kind-file:#9a6a3c;--kind-group:#8c8b89;
+  --edge:#b3ddc2;--edge-active:#2f5240;--edge-label:#636261;--edge-label-bg:#ffffff;
+  --shadow:0 24px 90px rgba(20,20,20,.16);
+}
+[data-scheme=d]{
+  --bg-app:#ffffff;--bg-panel:#f2f4f2;--bg-raised:#ffffff;--bg-inset:#f3faf6;
+  --bg-hover:#f3faf6;--bg-selected:#ebf7f0;
+  --border:#e8ecea;--border-strong:#d5dbd8;
+  --text:#141414;--text-2:#636261;--text-3:#8c8b89;
+  --accent:#4b6f5a;--accent-fill:#4b6f5a;--accent-on:#ffffff;--accent-soft:#d3ebdb;--accent-mid:#b3ddc2;
+  --focus:#4b6f5a;--dot:#d3ebdb;--scroll-track:#f2f4f2;--scroll-thumb:#b3ddc2;
+  --overlay:rgba(20,20,20,.18);
+  --ok:#4b6f5a;--ok-soft:#ebf7f0;--run:#9a6a3c;--run-soft:#fff1e0;
+  --err:#b4545a;--err-soft:#fdeaea;--info:#2f6fd0;--info-soft:#eaf2fd;
+  --kind-task:#4b6f5a;--kind-capability:#5c8f76;--kind-api:#636261;--kind-file:#8c8b89;--kind-group:#aaa9a8;
+  --edge:#d3ebdb;--edge-active:#4b6f5a;--edge-label:#636261;--edge-label-bg:#ffffff;
+  --shadow:0 24px 90px rgba(20,20,20,.16);
+}
+[data-scheme=e]{
+  --bg-app:#ffffff;--bg-panel:#ffffff;--bg-raised:#ffffff;--bg-inset:#ffffff;
+  --bg-hover:#f6f6f6;--bg-selected:#f6f6f6;
+  --border:#e6e6e6;--border-strong:#4b6f5a;
+  --text:#141414;--text-2:#636261;--text-3:#8c8b89;
+  --accent:#4b6f5a;--accent-fill:#4b6f5a;--accent-on:#ffffff;--accent-soft:#ebf7f0;--accent-mid:#b3ddc2;
+  --focus:#4b6f5a;--dot:#ededed;--scroll-track:#ffffff;--scroll-thumb:#d5dbd8;
+  --overlay:rgba(20,20,20,.18);
+  --ok:#4b6f5a;--ok-soft:#ebf7f0;--run:#9a6a3c;--run-soft:#fff1e0;
+  --err:#b4545a;--err-soft:#fdeaea;--info:#2f6fd0;--info-soft:#eaf2fd;
+  --kind-task:#4b6f5a;--kind-capability:#636261;--kind-api:#636261;--kind-file:#8c8b89;--kind-group:#aaa9a8;
+  --edge:#d5dbd8;--edge-active:#4b6f5a;--edge-label:#636261;--edge-label-bg:#ffffff;
+  --shadow:0 24px 90px rgba(20,20,20,.16);
+}
+
+/* ============ MindTrail 界面（全部走 var()） ============ */
+.mock{background:var(--bg-app);color:var(--text)}
+.mock button{font:inherit;color:inherit;cursor:pointer;background:var(--bg-inset);border:1px solid var(--border-strong);border-radius:5px;padding:6px 10px}
+.mock button:hover{background:var(--bg-hover)}
+.mock :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.mock .app{display:flex;flex-direction:column;height:620px;min-width:1180px}
+
+.mock .topbar{height:48px;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:14px;padding:0 16px;background:var(--bg-panel);border-bottom:1px solid var(--border)}
+.mock .topbar-title{display:flex;align-items:center;gap:14px;min-width:0;white-space:nowrap}
+.mock .brand{color:var(--accent);font-size:15px}
+.mock .divider{height:20px;border-left:1px solid var(--border-strong)}
+.mock .badge{font-size:11px;color:var(--accent);background:var(--accent-soft);padding:4px 7px;border-radius:4px}
+.mock .segmented{display:flex}
+.mock .segmented button{border-radius:0;background:var(--bg-inset);border:1px solid var(--border-strong);padding:6px 10px}
+.mock .segmented button:first-child{border-radius:5px 0 0 5px}
+.mock .segmented button:last-child{border-radius:0 5px 5px 0}
+.mock .segmented button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
+.mock .toolbar{justify-self:end;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.mock .progress{color:var(--text-2);font-size:12px}
+
+.mock .workspace-body{display:flex;flex:1;min-height:0}
+.mock .task-list{flex:0 0 186px;display:flex;flex-direction:column;overflow:auto;background:var(--bg-panel);border-right:1px solid var(--border);padding:20px 10px}
+.mock .section-label{color:var(--text-3);font-size:11px;padding:0 9px 12px;display:flex;justify-content:space-between}
+.mock .section-label + .task{margin-top:0}
+.mock .task{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;padding:8px 10px;background:transparent;border:1px solid transparent;border-radius:6px}
+.mock .task + .section-label{margin-top:12px}
+.mock .task:hover{background:var(--bg-hover)}
+.mock .task.active{background:var(--bg-selected);border-color:var(--accent-mid)}
+.mock .task-title{font-weight:600}
+.mock .task-status{color:var(--text-2);font-size:11px}
+.mock .task-status i{display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--run)}
+.mock .task-status i.done{background:var(--ok)}
+.mock .settings-trigger{align-self:flex-start;margin:auto 0 -12px -4px;padding:6px;background:transparent;border:0;line-height:0}
+.mock .settings-trigger svg{width:18px;height:18px;stroke:var(--text-2)}
+
+.mock .center-workspace{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
+.mock .canvas{position:relative;flex:1;min-height:0;background-color:var(--bg-app);background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:20px 20px;overflow:hidden}
+.mock .canvas-heading{position:absolute;top:18px;left:22px;z-index:2;display:flex;flex-direction:column;gap:6px;font-weight:600}
+.mock .canvas-heading small{color:var(--text-3);font-weight:400}
+.mock .graph{position:absolute;left:0;top:0;width:760px;height:340px}
+.mock .graph svg{position:absolute;inset:0;overflow:visible}
+.mock .graph-card{position:absolute;width:220px;height:74px;text-align:left;padding:10px 14px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-raised);display:flex;flex-direction:column;gap:8px}
+.mock .graph-card.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-mid)}
+.mock .graph-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.mock .graph-kind{font-size:11px;color:var(--kind-task)}
+.mock .graph-card.api .graph-kind{color:var(--kind-api)}
+.mock .graph-card.file .graph-kind{color:var(--kind-file)}
+.mock .graph-card.group .graph-kind{color:var(--kind-group)}
+.mock .graph-kind em{font-style:normal;margin-left:8px;color:var(--text-2)}
+.mock .graph-kind em.active{color:var(--run)}
+.mock .graph-kind em.done{color:var(--ok)}
+.mock .fit-button{position:absolute;z-index:3;right:16px;bottom:16px}
+
+.mock .facts{height:190px;flex:none;background:var(--bg-panel);border-top:1px solid var(--border);display:flex;flex-direction:column}
+.mock .facts-header{height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;flex:none}
+.mock .facts-header button{padding:3px 8px}
+.mock .fact-tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--border);padding:0 16px;flex:none}
+.mock .fact-tabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--text-2);padding:9px 14px;white-space:nowrap;border-radius:0}
+.mock .fact-tabs button[aria-pressed=true]{color:var(--accent);border-bottom-color:var(--accent)}
+.mock .facts-content{overflow:auto;padding:18px;color:var(--text-2)}
+.mock .facts-content p{margin:0 0 6px}
+
+.mock .insight-drawer{flex:0 0 430px;display:flex;flex-direction:column;min-height:0;background:var(--bg-panel);border-left:1px solid var(--border)}
+.mock .insight-header{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 20px 0}
+.mock .insight-header strong{font-size:1.12rem}
+.mock .insight-heading{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:4px}
+.mock .insight-heading>span{color:var(--info);font-size:1.12rem;font-weight:650}
+.mock .insight-heading button{font-size:.8rem}
+.mock .insight-close{flex:none;background:transparent;border:0;padding:0 5px;font-size:1.25rem;line-height:1.2}
+.mock .insight-tabs{display:flex;flex:none;gap:6px;padding:5px 20px 0;border-bottom:1px solid var(--border-strong)}
+.mock .insight-tabs button{min-height:36px;padding:5px 16px;border:0;border-bottom:2px solid transparent;border-radius:4px 4px 0 0;background:transparent;color:var(--text-2)}
+.mock .insight-tabs button[aria-selected=true]{border-bottom-color:var(--accent);color:var(--accent)}
+.mock .insight-body{flex:1;min-height:0;overflow:auto;padding:12px}
+.mock .insight-section-title{display:flex;align-items:center;gap:7px;margin:0 0 12px;color:var(--text-2);font-weight:500;font-size:.9rem}
+.mock .insight-section-title::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.mock .event-cards{display:grid;gap:7px;margin-top:8px}
+.mock .event-card{border:1px solid var(--border-strong);border-radius:7px;background:var(--bg-raised)}
+.mock .event-card[data-source-active=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.mock .event-toggle{display:flex;align-items:baseline;gap:7px;width:100%;padding:8px 9px 4px;border:0;background:transparent;text-align:start}
+.mock .event-toggle:hover{color:var(--accent)}
+.mock .event-toggle time{color:var(--text-2);font-size:.76rem}
+.mock .event-seq{margin-inline-start:auto}
+.mock .event-type{color:var(--info);font-weight:650}
+.mock .event-chevron,.mock .event-seq{flex:none;color:var(--text-2)}
+.mock .event-type,.mock .event-seq{font-family:ui-monospace,monospace;font-size:.8rem}
+.mock .event-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:0 9px 7px 24px;color:var(--text-2);font-size:.82rem}
+.mock .event-analysis-tag{color:var(--accent);font-size:.78rem}
+.mock .event-panel{padding:8px 9px 9px;border-top:1px solid var(--border-strong)}
+.mock .event-panel dl{display:grid;gap:8px;margin:0 0 8px}
+.mock .event-panel dl>div{display:grid;gap:3px}
+.mock .event-panel dt{color:var(--text-2);font-size:.82rem}
+.mock .event-panel dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.mock .event-source-link{padding:0;border:0;background:transparent;color:var(--accent);text-decoration:underline;text-align:start}
+.mock .event-analysis{margin-top:8px;border-top:1px solid var(--border-strong)}
+.mock .event-analysis summary{padding:8px 2px 2px;color:var(--accent);cursor:pointer}
+.mock .event-analysis-result{padding:7px 2px}
+.mock .event-analysis-result time{color:var(--text-2);font-size:.75rem;margin-inline-end:8px}
+.mock .agent-status{color:var(--accent);font-size:.78rem}
+.mock .agent-reference button{padding:4px 8px}
+
+.mock .mock-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:14px;padding:14px;border-top:1px solid var(--border);background:var(--bg-app)}
+.mock .panel-card{min-width:0;border:1px solid var(--border-strong);border-radius:12px;padding:16px;background:var(--bg-raised)}
+.mock .panel-card h3{margin:0 0 12px;font-size:13px;color:var(--text-3);font-weight:600}
+.mock .agent-task{display:flex;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--bg-hover);border:1px solid var(--border-strong);border-radius:7px;margin-bottom:10px}
+.mock .agent-task span{font-size:.82rem;color:var(--text-2)}
+.mock .agent-task span::before{content:'';display:inline-block;margin-inline-end:6px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.mock .agent-turn{display:grid;gap:10px;padding:6px 0 12px}
+.mock .agent-user-message{justify-self:end;max-width:86%;text-align:end}
+.mock .agent-question{padding:8px 12px;margin:0;border-radius:8px;background:var(--bg-hover);text-align:start}
+.mock .agent-turn-context{display:inline-block;margin-top:4px;padding:3px 7px;border:1px solid var(--border-strong);border-radius:5px;color:var(--info);font-size:.82rem}
+.mock .agent-reply{justify-self:start;min-width:0;max-width:90%}
+.mock .agent-reply-label{color:var(--accent);font-size:.85rem}
+.mock .agent-reply-body{margin-top:5px;padding:8px 11px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-inset)}
+.mock .agent-reply-body p{margin:0 0 6px}
+.mock .agent-references{display:flex;flex-wrap:wrap;gap:6px}
+.mock .agent-references button{padding:4px 8px}
+.mock .agent-message-form{margin-top:10px;padding:8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-inset)}
+.mock .agent-message-form textarea{width:100%;padding:4px;border:0;background:transparent;color:inherit;font:inherit;resize:none}
+.mock .agent-composer-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:6px}
+.mock .agent-composer-actions span{font-size:.82rem;color:var(--text-2)}
+.mock .insight-primary{color:var(--accent-on);background:var(--accent-fill);border-color:var(--accent-fill);font-weight:600}
+.mock .insight-primary:hover{background:var(--accent-fill);filter:brightness(1.08)}
+
+.mock .home-brand{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.mock .home-brand h1{margin:0;font-size:24px;line-height:1}
+.mock .home-brand .logo{width:34px;height:34px;border-radius:8px;background:var(--accent-soft);border:1px solid var(--accent-mid);display:grid;place-items:center;color:var(--accent);font-weight:700}
+.mock .home-tasks-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.mock .home-tasks-heading h2,.mock .connection-heading h2{margin:0;font-size:19px}
+.mock .home-manage[aria-pressed=true]{color:var(--accent);border-color:var(--accent-mid);background:var(--accent-soft)}
+.mock .home-task{display:grid;grid-template-columns:24px minmax(0,1fr) 26px;align-items:center;gap:14px;width:100%;min-height:52px;margin-top:8px;padding:12px 14px;text-align:left;background:var(--bg-inset);border:1px solid var(--border-strong);border-radius:9px;font-size:14px}
+.mock .home-task-icon{justify-self:center;color:var(--accent);font-size:20px;line-height:1}
+.mock .home-chevron{justify-self:end;font-size:22px;line-height:1;color:var(--text-2)}
+.mock .home-task-footer{display:flex;align-items:center;min-height:40px;margin-top:16px}
+.mock .home-demo{background:transparent;border:1px solid var(--border-strong);border-radius:8px;padding:9px 20px}
+.mock .connection-heading{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:14px}
+.mock .gateway-status{display:inline-flex;align-items:center;gap:8px;border-left:1px solid var(--border-strong);padding-left:14px;color:var(--text-2);font-size:13px}
+.mock .gateway-status i{width:9px;height:9px;border-radius:50%;background:var(--run)}
+.mock .gateway-status.ready i{background:var(--ok)}
+.mock .connection-subtitle{margin:14px 0 8px;color:var(--text-2);font-size:13px}
+.mock .connection-panel pre{margin:8px 0 14px;padding:12px;border:1px solid var(--border-strong);border-radius:9px;background:var(--bg-inset);white-space:pre-wrap;font-size:12px;color:var(--text-2)}
+.mock .connection-actions{display:flex;gap:12px;margin-bottom:12px}
+.mock .connection-primary{background:var(--accent-fill);border:1px solid var(--accent-fill);color:var(--accent-on);border-radius:8px;padding:9px 20px;font-weight:600}
+.mock .connection-primary:hover{background:var(--accent-fill);filter:brightness(1.08)}
+.mock .connection-secondary{background:transparent;border:1px solid var(--border-strong);border-radius:8px;padding:9px 20px}
+.mock .connection-panel details{border-top:1px solid var(--border-strong);padding:10px 0;font-size:13px;color:var(--text-2)}
+.mock .connection-panel summary{cursor:pointer;font-weight:600;color:var(--text)}
+
+.mock .settings-dialog{display:flex;flex-direction:column;border:1px solid var(--border-strong);border-radius:14px;background:var(--bg-panel);box-shadow:var(--shadow);overflow:hidden}
+.mock .settings-header{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 20px;border-bottom:1px solid var(--border)}
+.mock .settings-header h2{font-size:15px;margin:0}
+.mock .settings-layout{display:flex;min-height:0}
+.mock .settings-nav{width:130px;flex:none;padding:14px 10px;border-right:1px solid var(--border);font-size:12px}
+.mock .settings-nav-active{padding:9px 10px;border-radius:8px;color:var(--accent);background:var(--accent-soft);font-weight:600}
+.mock .settings-content{flex:1;overflow:auto;padding:16px 18px}
+.mock .settings-eyebrow{font-size:10px;letter-spacing:.13em;color:var(--accent);font-weight:700}
+.mock .settings-heading h3{margin:5px 0 8px;font-size:16px}
+.mock .settings-status{color:var(--text-2);font-size:12px}
+.mock .settings-status i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--text-3);margin-right:6px}
+.mock .settings-status.configured i{background:var(--ok)}
+.mock .settings-card{background:var(--bg-raised);border:1px solid var(--border-strong);border-radius:10px;padding:14px}
+.mock .settings-card label{display:flex;flex-direction:column;gap:6px;margin-top:12px;font-weight:600;font-size:12px}
+.mock .settings-card input{width:100%;color:var(--text);background:var(--bg-inset);border:1px solid var(--border-strong);border-radius:6px;padding:8px 10px;font:inherit;font-weight:400}
+.mock .settings-card label small{color:var(--text-3);font-weight:400}
+.mock .settings-note{margin-top:12px;padding:10px 12px;color:var(--accent);background:var(--accent-soft);border-radius:6px;line-height:1.6;font-size:12px}
+.mock .settings-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.mock .settings-actions button{padding:7px 14px;border:1px solid var(--border-strong);border-radius:6px;background:var(--bg-inset)}
+.mock .settings-actions button[type=submit]{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-on)}
+
+.mock ::-webkit-scrollbar{width:8px;height:8px}
+.mock ::-webkit-scrollbar-track{background:var(--scroll-track)}
+.mock ::-webkit-scrollbar-thumb{border-radius:999px;background:var(--scroll-thumb)}
+</style>
+</head>
+<body>
+
+<header class="demo-bar">
+  <h1>MindTrail 配色方案</h1>
+  <div id="tabs" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <span class="demo-sep"></span>
+  <button class="demo-tab" id="compareBtn" aria-pressed="false">全部并排</button>
+  <span class="demo-note">功能与布局完全一致，仅替换色值</span>
+</header>
+
+<main class="demo-stage" id="stage"></main>
+
+<script>
+const SCHEMES = [
+  { id:'base', name:'现状（深色）', prior:null, desc:'当前线上配色，作参照基准。' },
+  { id:'a', name:'A 素白', prior:40, desc:'白主导，灰白做结构，浅绿只做面积色 —— 最中心解。' },
+  { id:'b', name:'B 灰白雾', prior:25, desc:'灰白做底、白做卡片，靠明度差分层而非描边。' },
+  { id:'d', name:'D 浅绿呼吸', prior:17, desc:'浅绿面积最大化，绿成为环境色而非强调色。' },
+  { id:'c', name:'C 森绿', prior:12, desc:'深绿当第一品牌色，实心面积大，偏离「浅绿」字面。' },
+  { id:'e', name:'E 线稿', prior:6, desc:'几乎没有色块，只有线与字。' },
+];
+const SWATCH_KEYS = [
+  ['--bg-app','主底'],['--bg-panel','面板底'],['--bg-raised','卡片底'],['--bg-inset','输入底'],
+  ['--bg-hover','悬停'],['--bg-selected','选中'],['--border','细线'],['--border-strong','边界'],
+  ['--text','主文字'],['--text-2','次文字'],['--text-3','弱文字'],
+  ['--accent','强调'],['--accent-fill','主按钮'],['--accent-soft','浅绿底'],['--accent-mid','浅绿中'],
+  ['--ok','完成'],['--run','进行中'],['--err','错误'],['--info','信息'],
+];
+
+const ARROW = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></svg>`;
+const SETTING = `<svg viewBox="0 0 24 24" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15C13.66 15 15 13.66 15 12C15 10.34 13.66 9 12 9C10.34 9 9 10.34 9 12C9 13.66 10.34 15 12 15Z"/><path d="M2 12.88V11.12C2 10.08 2.85 9.22 3.9 9.22C5.71 9.22 6.45 7.94 5.54 6.37C5.02 5.47 5.33 4.3 6.24 3.78L7.97 2.79C8.76 2.32 9.78 2.6 10.25 3.39L10.36 3.58C11.26 5.15 12.74 5.15 13.65 3.58L13.76 3.39C14.23 2.6 15.25 2.32 16.04 2.79L17.77 3.78C18.68 4.3 18.99 5.47 18.47 6.37C17.56 7.94 18.3 9.22 20.11 9.22C21.15 9.22 22.01 10.07 22.01 11.12V12.88C22.01 13.92 21.16 14.78 20.11 14.78C18.3 14.78 17.56 16.06 18.47 17.63C18.99 18.54 18.68 19.7 17.77 20.22L16.04 21.21C15.25 21.68 14.23 21.4 13.76 20.61L13.65 20.42C12.74 18.85 11.26 18.85 10.36 20.42L10.25 20.61C9.78 21.4 8.76 21.68 7.97 21.21L6.24 20.22C5.33 19.7 5.02 18.53 5.54 17.63C6.45 16.06 5.71 14.78 3.9 14.78C2.85 14.78 2 13.92 2 12.88Z"/></svg>`;
+
+const MOCK = `
+<div class="mock">
+  <div class="app">
+    <header class="topbar">
+      <div class="topbar-title">
+        <strong class="brand">◈ MindTrail</strong>
+        <button>连接与任务</button>
+        <span class="divider"></span>
+        <strong>重构视觉方案</strong><span class="badge">内置样例</span>
+      </div>
+      <div class="segmented">
+        <button aria-pressed="true">层级视图</button>
+        <button aria-pressed="false">调用视图</button>
+      </div>
+      <div class="toolbar">
+        <span class="progress">9 / 12</span>
+        <button>继续播放</button>
+        <button>从头演示</button>
+      </div>
+    </header>
+    <div class="workspace-body">
+      <aside class="task-list">
+        <div class="section-label">真实任务</div>
+        <button class="task"><span class="task-title">迁移 Cargo 到 D 盘</span><span class="task-status">运行中 · 41</span></button>
+        <button class="task"><span class="task-title">安装 rea-video</span><span class="task-status">已完成 · 96</span></button>
+        <div class="section-label">内置样例 <span>3</span></div>
+        <button class="task active"><span class="task-title">重构视觉方案</span><span class="task-status"><i></i>运行中</span></button>
+        <button class="task"><span class="task-title">接口解读演示</span><span class="task-status"><i class="done"></i>已完成</span></button>
+        <button class="task"><span class="task-title">工作区授权</span><span class="task-status"><i class="done"></i>已完成</span></button>
+        <button class="settings-trigger" aria-label="设置">${SETTING}</button>
+      </aside>
+      <section class="center-workspace">
+        <div class="canvas">
+          <div class="canvas-heading"><span>任务地图</span><small>层级视图 · 5 个节点</small></div>
+          <div class="graph">
+            <svg>
+              <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--edge)"/></marker>
+              <marker id="aha" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--edge-active)"/></marker></defs>
+              <path d="M490 53 C 420 53, 160 177, 92 177" fill="none" stroke="var(--edge-active)" stroke-width="1.6" marker-end="url(#aha)"/>
+              <path d="M490 53 C 480 53, 460 177, 452 177" fill="none" stroke="var(--edge)" stroke-width="1.4" marker-end="url(#ah)"/>
+              <path d="M310 177 C 240 177, 70 301, 2 301" fill="none" stroke="var(--edge)" stroke-width="1.4" marker-end="url(#ah)"/>
+              <path d="M310 177 C 290 177, 270 301, 252 301" fill="none" stroke="var(--edge)" stroke-width="1.4" marker-end="url(#ah)"/>
+              <rect x="128" y="228" width="40" height="17" rx="4" fill="var(--edge-label-bg)"/>
+              <text x="148" y="240" text-anchor="middle" font-size="11" fill="var(--edge-label)">调用</text>
+            </svg>
+            <button class="graph-card task" style="left:270px;top:16px"><span class="graph-kind">任务 <em class="active">执行中</em></span><strong>重构视觉方案</strong></button>
+            <button class="graph-card capability selected" style="left:90px;top:140px"><span class="graph-kind">能力 <em class="active">执行中</em></span><strong>色彩 token 体系</strong></button>
+            <button class="graph-card group" style="left:450px;top:140px"><span class="graph-kind">分组 <em>计划</em></span><strong>组件库</strong></button>
+            <button class="graph-card api" style="left:0;top:264px"><span class="graph-kind">接口 <em class="done">完成</em></span><strong>POST /api/theme</strong></button>
+            <button class="graph-card file" style="left:250px;top:264px"><span class="graph-kind">文件 <em class="done">完成</em></span><strong>workbench.css</strong></button>
+          </div>
+          <button class="fit-button">适应窗口</button>
+        </div>
+        <div class="facts">
+          <div class="facts-header"><strong>事实</strong><button>收起</button></div>
+          <div class="fact-tabs">
+            <button aria-pressed="true">接口</button>
+            <button aria-pressed="false">文件</button>
+            <button aria-pressed="false">调用</button>
+            <button aria-pressed="false">原话</button>
+          </div>
+          <div class="facts-content">
+            <p>签名：<code>export function applyTheme(tokens: ThemeTokens): void</code></p>
+            <p>用途：把方案 token 写入根节点 CSS 变量。</p>
+          </div>
+        </div>
+      </section>
+      <aside class="insight-drawer">
+        <header class="insight-header">
+          <div><strong>节点解读</strong><div class="insight-heading"><span>色彩 token 体系</span><button>图中定位</button></div></div>
+          <button class="insight-close" aria-label="关闭">×</button>
+        </header>
+        <div class="insight-tabs">
+          <button aria-selected="true">事实</button>
+          <button aria-selected="false">Agent</button>
+        </div>
+        <div class="insight-body">
+          <h3 class="insight-section-title">实时接收</h3>
+          <div class="event-cards">
+            <article class="event-card" data-source-active="true">
+              <button class="event-toggle"><span class="event-chevron">▾</span><span class="event-type">api.expose</span><span class="event-seq">#7</span><time>10:24:31</time></button>
+              <div class="event-panel">
+                <dl>
+                  <div><dt>接口签名</dt><dd>applyTheme(tokens: ThemeTokens): void</dd></div>
+                  <div><dt>接口类型</dt><dd>function</dd></div>
+                  <div><dt>用途</dt><dd>把方案 token 写入根节点 CSS 变量</dd></div>
+                  <div><dt>实现位置</dt><dd><button class="event-source-link">src/theme/apply.ts:12–34</button></dd></div>
+                </dl>
+                <button style="padding:4px 8px">原始事件</button>
+                <details class="event-analysis" open>
+                  <summary>Agent 分析 · 已完成</summary>
+                  <div class="event-analysis-result">
+                    <time>2026-12-09 10:31</time><span class="agent-status">已有更新</span>
+                    <p>该接口是配色切换的唯一入口，写入的是 CSS 自定义属性，不改动 DOM 结构。</p>
+                    <div class="agent-reference"><button>源码</button> <button>代码变更</button></div>
+                  </div>
+                </details>
+              </div>
+            </article>
+            <article class="event-card">
+              <button class="event-toggle"><span class="event-chevron">▸</span><span class="event-type">file.change</span><span class="event-seq">#8</span><time>10:26:02</time></button>
+              <div class="event-summary"><span>修改 workbench.css，+148 / −132</span><span class="event-analysis-tag">Agent 分析 · 已完成</span></div>
+            </article>
+            <article class="event-card">
+              <button class="event-toggle"><span class="event-chevron">▸</span><span class="event-type">call.edge</span><span class="event-seq">#9</span><time>10:27:40</time></button>
+              <div class="event-summary"><span>applyTheme → workbench.css</span></div>
+            </article>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="mock-row">
+    <div class="panel-card">
+      <h3>Agent 视图</h3>
+      <div class="agent-task"><strong>重构视觉方案</strong><span>解读中</span></div>
+      <div class="agent-turns">
+        <div class="agent-turn">
+          <div class="agent-user-message"><p class="agent-question">这个节点为什么这样设计？</p><p class="agent-turn-context">色彩 token 体系</p></div>
+          <div class="agent-reply"><span class="agent-reply-label">Agent</span>
+            <div class="agent-reply-body">
+              <p>浅绿只承担面积，不承担文字。白底上浅绿对比度只有 1.10，读不出来，所以强调一律用深绿 #4b6f5a。</p>
+              <div class="agent-references"><button>原话</button><button>代码变更</button><button>源码</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="agent-turn">
+          <div class="agent-user-message"><p class="agent-question">状态色会丢吗？</p></div>
+          <div class="agent-reply"><span class="agent-reply-label">Agent</span>
+            <div class="agent-reply-body"><p>不会。完成、执行中、错误、接口四个语义色是功能性的，全部保留并换到能过 AA 的深色挡。</p></div>
+          </div>
+        </div>
+      </div>
+      <div class="agent-message-form">
+        <textarea rows="2" placeholder="继续追问…"></textarea>
+        <div class="agent-composer-actions"><span>MiniMax-M4</span><button class="insight-primary">发送</button></div>
+      </div>
+    </div>
+
+    <div class="panel-card">
+      <h3>首页 · 连接与任务</h3>
+      <div class="home-brand"><span class="logo">◈</span><h1>MindTrail</h1></div>
+      <div class="home-tasks-heading"><h2>真实任务</h2><button class="home-manage" aria-pressed="true">管理</button></div>
+      <button class="home-task"><span class="home-task-icon">●</span><span>迁移 Cargo 到 D 盘</span><span class="home-chevron">›</span></button>
+      <button class="home-task"><span class="home-task-icon">●</span><span>安装 rea-video 并分析</span><span class="home-chevron">›</span></button>
+      <div class="home-task-footer"><button class="home-demo">打开演示</button></div>
+      <div class="connection-heading"><h2>连接 Agent</h2><span class="gateway-status ready"><i></i>本地网关可用</span></div>
+      <p class="connection-subtitle">将配置粘贴到 config.toml，然后重启 Codex CLI。</p>
+      <pre>[mcp_servers.mindtrail]
+command = "C:\\Program Files\\MindTrail\\mindtrail-mcp.exe"</pre>
+      <div class="connection-actions"><button class="connection-primary">▣ 复制配置</button><button class="connection-secondary">▶ 本机自检</button></div>
+      <details><summary>上报说明</summary><p>连接后使用 trace_workspace 上报任务工作区根目录。</p></details>
+    </div>
+
+    <div class="panel-card">
+      <h3>设置弹窗</h3>
+      <div class="settings-dialog">
+        <div class="settings-header"><h2>设置</h2><button class="insight-close">×</button></div>
+        <div class="settings-layout">
+          <div class="settings-nav">
+            <div class="settings-nav-active"><span>◈</span>模型</div>
+          </div>
+          <div class="settings-content">
+            <div class="settings-eyebrow">MODEL</div>
+            <div class="settings-heading"><h3>解读模型</h3></div>
+            <p class="settings-status configured"><i></i>已配置</p>
+            <div class="settings-card">
+              <label>服务商
+                <input value="MiniMax" readonly>
+                <small>当前服务商，不可修改。</small>
+              </label>
+              <label>API Key
+                <input value="sk-••••••••••••••••••••">
+              </label>
+              <div class="settings-note">API Key 仅保存在本机，不会随任务上报。</div>
+              <div class="settings-actions"><button>取消</button><button type="submit">保存</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>`;
+
+const stage = document.getElementById('stage');
+const tabs = document.getElementById('tabs');
+const compareBtn = document.getElementById('compareBtn');
+let current = 'a';
+let compare = false;
+
+function swatchHTML(id) {
+  const probe = document.createElement('div');
+  probe.dataset.scheme = id;
+  probe.style.cssText = 'position:absolute;visibility:hidden';
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const rows = SWATCH_KEYS.map(([key, label]) => {
+    const v = cs.getPropertyValue(key).trim();
+    return `<div class="swatch"><i style="background:${v}"></i><div><b>${label}</b><br><code>${v}</code></div></div>`;
+  }).join('');
+  probe.remove();
+  return `<div class="swatches">${rows}</div>`;
+}
+
+function blockHTML(s, zoom) {
+  const prior = s.prior === null ? '' : `<span class="prior">先验 ${s.prior}%</span>`;
+  return `<section>
+    <div class="scheme-head"><h2>${s.name}</h2>${prior}<p>${s.desc}</p></div>
+    ${swatchHTML(s.id)}
+    <div class="mock-wrap"><div data-scheme="${s.id}" style="zoom:${zoom}">${MOCK}</div></div>
+  </section>`;
+}
+
+function render() {
+  if (compare) {
+    stage.className = 'demo-stage compare';
+    stage.innerHTML = SCHEMES.map(s => blockHTML(s, 0.56)).join('');
+  } else {
+    stage.className = 'demo-stage';
+    const s = SCHEMES.find(item => item.id === current);
+    stage.innerHTML = blockHTML(s, 1);
+  }
+  [...tabs.children].forEach(btn => btn.setAttribute('aria-pressed', String(!compare && btn.dataset.id === current)));
+  compareBtn.setAttribute('aria-pressed', String(compare));
+}
+
+SCHEMES.forEach(s => {
+  const btn = document.createElement('button');
+  btn.className = 'demo-tab';
+  btn.dataset.id = s.id;
+  btn.innerHTML = `${s.name}${s.prior === null ? '' : `<small>${s.prior}%</small>`}`;
+  btn.onclick = () => { compare = false; current = s.id; render(); };
+  tabs.appendChild(btn);
+});
+compareBtn.onclick = () => { compare = !compare; render(); };
+
+render();
+</script>
+</body>
+</html>
