@@ -1,0 +1,278 @@
+import { createHotContext as __vite__createHotContext } from "/@vite/client";import.meta.hot = __vite__createHotContext("/src/workspace/ConnectionPanel.tsx");const useEffect = __vite__cjsImport0_react["useEffect"]; const useState = __vite__cjsImport0_react["useState"];const _jsxDEV = __vite__cjsImport2_react_jsxDevRuntime["jsxDEV"]; const _Fragment = __vite__cjsImport2_react_jsxDevRuntime["Fragment"];import __vite__cjsImport0_react from "/node_modules/.vite/deps/react.js?v=52a856ab";
+import { codexMcpConfig, connectionCheck, connectionStatus } from "/src/workspace/connection.ts";
+var _jsxFileName = "C:/Users/aefar/source/repos/MindTrail/src/workspace/ConnectionPanel.tsx";
+import __vite__cjsImport2_react_jsxDevRuntime from "/node_modules/.vite/deps/react_jsx-dev-runtime.js?v=52a856ab";
+var _s = $RefreshSig$();
+const defaultClient = {
+	status: connectionStatus,
+	check: connectionCheck
+};
+export function ConnectionPanel({ client = defaultClient }) {
+	_s();
+	const [status, setStatus] = useState(null);
+	const [check, setCheck] = useState(null);
+	const [message, setMessage] = useState("");
+	const [busy, setBusy] = useState(false);
+	useEffect(() => {
+		let live = true;
+		void client.status().then((value) => {
+			if (live) setStatus(value);
+		}, () => {
+			if (live) setMessage("无法获取连接状态。");
+		});
+		return () => {
+			live = false;
+		};
+	}, [client]);
+	let config = null;
+	try {
+		if (status?.producer_available && status.producer_path) config = codexMcpConfig(status.producer_path, "codex");
+	} catch {
+		config = null;
+	}
+	const copy = async () => {
+		if (!config) return;
+		try {
+			await navigator.clipboard.writeText(config);
+			setMessage("配置已复制。");
+		} catch {
+			setMessage("复制失败，请手动选择配置文本。");
+		}
+	};
+	const runCheck = async () => {
+		setBusy(true);
+		setMessage("");
+		try {
+			setCheck(await client.check());
+		} catch {
+			setCheck(null);
+			setMessage("本机自检无法完成。");
+		} finally {
+			setBusy(false);
+		}
+	};
+	return /* @__PURE__ */ _jsxDEV("section", {
+		className: "connection-panel",
+		"aria-label": "连接帮助",
+		children: [
+			/* @__PURE__ */ _jsxDEV("header", {
+				className: "connection-heading",
+				children: [/* @__PURE__ */ _jsxDEV("h2", { children: "连接 Agent" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 28,
+					columnNumber: 44
+				}, this), /* @__PURE__ */ _jsxDEV("span", {
+					className: `gateway-status ${status?.gateway.status === "ready" ? "ready" : ""}`,
+					children: [/* @__PURE__ */ _jsxDEV("i", { "aria-hidden": "true" }, void 0, false, {
+						fileName: _jsxFileName,
+						lineNumber: 28,
+						columnNumber: 149
+					}, this), !status ? "网关检测中" : status.gateway.status === "ready" ? "本地网关可用" : `本地网关不可用（${status.gateway.message}）`]
+				}, void 0, true, {
+					fileName: _jsxFileName,
+					lineNumber: 28,
+					columnNumber: 61
+				}, this)]
+			}, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 28,
+				columnNumber: 5
+			}, this),
+			/* @__PURE__ */ _jsxDEV("p", {
+				className: "connection-subtitle",
+				children: [/* @__PURE__ */ _jsxDEV("strong", { children: "本机路径" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 29,
+					columnNumber: 40
+				}, this), /* @__PURE__ */ _jsxDEV("span", { children: "本地网关与连接程序的路径位置。" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 29,
+					columnNumber: 61
+				}, this)]
+			}, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 29,
+				columnNumber: 5
+			}, this),
+			!status ? /* @__PURE__ */ _jsxDEV("p", { children: "正在检测连接程序" }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 30,
+				columnNumber: 16
+			}, this) : config ? /* @__PURE__ */ _jsxDEV(_Fragment, { children: [/* @__PURE__ */ _jsxDEV("p", { children: "将配置粘贴到 config.toml，然后重启 Codex CLI。" }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 30,
+				columnNumber: 45
+			}, this), /* @__PURE__ */ _jsxDEV("pre", { children: config }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 30,
+				columnNumber: 86
+			}, this)] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 30,
+				columnNumber: 43
+			}, this) : /* @__PURE__ */ _jsxDEV("p", { children: "连接程序未随本版本安装或路径不可用。" }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 30,
+				columnNumber: 111
+			}, this),
+			/* @__PURE__ */ _jsxDEV("div", {
+				className: "connection-actions",
+				children: [/* @__PURE__ */ _jsxDEV("button", {
+					className: "connection-primary",
+					onClick: copy,
+					disabled: !config,
+					children: [/* @__PURE__ */ _jsxDEV("span", {
+						"aria-hidden": "true",
+						children: "▣"
+					}, void 0, false, {
+						fileName: _jsxFileName,
+						lineNumber: 31,
+						columnNumber: 114
+					}, this), " 复制配置"]
+				}, void 0, true, {
+					fileName: _jsxFileName,
+					lineNumber: 31,
+					columnNumber: 41
+				}, this), /* @__PURE__ */ _jsxDEV("button", {
+					className: "connection-secondary",
+					onClick: runCheck,
+					disabled: busy,
+					children: [
+						/* @__PURE__ */ _jsxDEV("span", {
+							"aria-hidden": "true",
+							children: "▶"
+						}, void 0, false, {
+							fileName: _jsxFileName,
+							lineNumber: 31,
+							columnNumber: 237
+						}, this),
+						" ",
+						busy ? "检查中…" : "本机自检"
+					]
+				}, void 0, true, {
+					fileName: _jsxFileName,
+					lineNumber: 31,
+					columnNumber: 161
+				}, this)]
+			}, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 31,
+				columnNumber: 5
+			}, this),
+			check && /* @__PURE__ */ _jsxDEV("div", {
+				className: "connection-result",
+				children: [/* @__PURE__ */ _jsxDEV("p", {
+					role: "status",
+					children: [check.status === "passed" ? "本机自检通过。" : "本机自检未通过。", "仅检查本地状态，并未证明 Agent 或 AI 已接入。"]
+				}, void 0, true, {
+					fileName: _jsxFileName,
+					lineNumber: 32,
+					columnNumber: 50
+				}, this), /* @__PURE__ */ _jsxDEV("ul", { children: check.checks.map((item) => /* @__PURE__ */ _jsxDEV("li", { children: [
+					item.name === "producer" ? "连接程序" : "本地网关",
+					"：",
+					item.status === "passed" ? "通过" : "未通过"
+				] }, item.name, true, {
+					fileName: _jsxFileName,
+					lineNumber: 32,
+					columnNumber: 181
+				}, this)) }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 32,
+					columnNumber: 151
+				}, this)]
+			}, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 32,
+				columnNumber: 15
+			}, this),
+			message && /* @__PURE__ */ _jsxDEV("p", {
+				role: "status",
+				className: "connection-message",
+				children: message
+			}, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 33,
+				columnNumber: 17
+			}, this),
+			/* @__PURE__ */ _jsxDEV("details", { children: [
+				/* @__PURE__ */ _jsxDEV("summary", { children: "上报说明" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 34,
+					columnNumber: 14
+				}, this),
+				/* @__PURE__ */ _jsxDEV("p", { children: "连接后使用 trace_workspace 上报任务工作区根目录。按实际进度使用 trace_task_start、trace_intent、trace_api、trace_file、trace_call、trace_done 和 trace_task_done 上报。" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 34,
+					columnNumber: 37
+				}, this),
+				/* @__PURE__ */ _jsxDEV("p", { children: "queued 表示已排队，committed 表示已提交；任务结束仍需明确上报。上报内容由 Agent 提供。" }, void 0, false, {
+					fileName: _jsxFileName,
+					lineNumber: 34,
+					columnNumber: 179
+				}, this)
+			] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 34,
+				columnNumber: 5
+			}, this),
+			/* @__PURE__ */ _jsxDEV("details", { children: [/* @__PURE__ */ _jsxDEV("summary", { children: "本机路径" }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 14
+			}, this), status ? /* @__PURE__ */ _jsxDEV(_Fragment, { children: [/* @__PURE__ */ _jsxDEV("p", { children: ["数据位置：", status.data_path] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 49
+			}, this), /* @__PURE__ */ _jsxDEV("p", { children: ["程序：", status.producer_path ?? "不可用"] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 79
+			}, this)] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 47
+			}, this) : /* @__PURE__ */ _jsxDEV("p", { children: "正在检测本机路径。" }, void 0, false, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 126
+			}, this)] }, void 0, true, {
+				fileName: _jsxFileName,
+				lineNumber: 35,
+				columnNumber: 5
+			}, this)
+		]
+	}, void 0, true, {
+		fileName: _jsxFileName,
+		lineNumber: 27,
+		columnNumber: 10
+	}, this);
+}
+_s(ConnectionPanel, "oCDeBuXKN+F10JlfwdfmqWUW0co=");
+_c = ConnectionPanel;
+var _c;
+$RefreshReg$(_c, "ConnectionPanel");
+import * as RefreshRuntime from "/@react-refresh";
+const inWebWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+import * as __vite_react_currentExports from "/src/workspace/ConnectionPanel.tsx";
+if (import.meta.hot && !inWebWorker) {
+  if (!window.$RefreshReg$) {
+    throw new Error(
+      "@vitejs/plugin-react can't detect preamble. Something is wrong."
+    );
+  }
+
+  const currentExports = __vite_react_currentExports;
+  queueMicrotask(() => {
+    RefreshRuntime.registerExportsForReactRefresh("C:/Users/aefar/source/repos/MindTrail/src/workspace/ConnectionPanel.tsx", currentExports);
+    import.meta.hot.accept((nextExports) => {
+      if (!nextExports) return;
+      const invalidateMessage = RefreshRuntime.validateRefreshBoundaryAndEnqueueUpdate("C:/Users/aefar/source/repos/MindTrail/src/workspace/ConnectionPanel.tsx", currentExports, nextExports);
+      if (invalidateMessage) import.meta.hot.invalidate(invalidateMessage);
+    });
+  });
+}
+function $RefreshReg$(type, id) { return RefreshRuntime.register(type, "C:/Users/aefar/source/repos/MindTrail/src/workspace/ConnectionPanel.tsx" + ' ' + id); }
+function $RefreshSig$() { return RefreshRuntime.createSignatureFunctionForTransform(); }
+
+//# sourceMappingURL=data:application/json;base64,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Q0FBa0IsTUFBTSxXQUFXLFdBQVcsWUFBWSxZQUFXLDhCQUErQjs7Ozs7Y0FBQyx3QkFBQyxNQUFELFlBQUssTUFBTSxPQUFPLEtBQUksU0FBUSx3QkFBQyxNQUFEO0tBQXFCLEtBQUssU0FBUyxhQUFhLFNBQVM7S0FBTztLQUFFLEtBQUssV0FBVyxXQUFXLE9BQU87SUFBVSxLQUFyRyxLQUFLOzs7O1dBQWdHLENBQUMsRUFBTTs7OztZQUFNOzs7Ozs7R0FDMVMsV0FBVyx3QkFBQyxLQUFEO0lBQUcsTUFBSztJQUFTLFdBQVU7Y0FBc0I7R0FBVzs7Ozs7R0FDeEUsd0JBQUMsV0FBRDtJQUFTLHdCQUFDLFdBQUQsWUFBUyxPQUFhOzs7OztJQUFDLHdCQUFDLEtBQUQsWUFBRywwSUFBMEk7Ozs7O0lBQUMsd0JBQUMsS0FBRCxZQUFHLDBEQUEwRDs7Ozs7R0FBVTs7Ozs7R0FDclAsd0JBQUMsV0FBRCxhQUFTLHdCQUFDLFdBQUQsWUFBUyxPQUFhOzs7O2FBQUUsU0FBUyxnREFBRSx3QkFBQyxLQUFELGFBQUcsU0FBTSxPQUFPLFNBQWE7Ozs7YUFBQyx3QkFBQyxLQUFELGFBQUcsT0FBSSxPQUFPLGlCQUFpQixLQUFTOzs7O1dBQUc7Ozs7Y0FBSSx3QkFBQyxLQUFELFlBQUcsWUFBWTs7OztXQUFXOzs7OztFQUM1STs7Ozs7O0FBQ1giLCJuYW1lcyI6W10sInNvdXJjZXMiOlsiQ29ubmVjdGlvblBhbmVsLnRzeCJdLCJ2ZXJzaW9uIjozLCJzb3VyY2VzQ29udGVudCI6WyJpbXBvcnQgeyB1c2VFZmZlY3QsIHVzZVN0YXRlIH0gZnJvbSAncmVhY3QnXG5pbXBvcnQgeyBjb2RleE1jcENvbmZpZywgY29ubmVjdGlvbkNoZWNrLCBjb25uZWN0aW9uU3RhdHVzLCB0eXBlIENvbm5lY3Rpb25DaGVjaywgdHlwZSBDb25uZWN0aW9uU3RhdHVzIH0gZnJvbSAnLi9jb25uZWN0aW9uJ1xuXG50eXBlIENvbm5lY3Rpb25DbGllbnQgPSB7IHN0YXR1czogdHlwZW9mIGNvbm5lY3Rpb25TdGF0dXM7IGNoZWNrOiB0eXBlb2YgY29ubmVjdGlvbkNoZWNrIH1cbmNvbnN0IGRlZmF1bHRDbGllbnQ6IENvbm5lY3Rpb25DbGllbnQgPSB7IHN0YXR1czogY29ubmVjdGlvblN0YXR1cywgY2hlY2s6IGNvbm5lY3Rpb25DaGVjayB9XG5cbmV4cG9ydCBmdW5jdGlvbiBDb25uZWN0aW9uUGFuZWwoeyBjbGllbnQgPSBkZWZhdWx0Q2xpZW50IH06IHsgY2xpZW50PzogQ29ubmVjdGlvbkNsaWVudCB9KSB7XG4gIGNvbnN0IFtzdGF0dXMsIHNldFN0YXR1c10gPSB1c2VTdGF0ZTxDb25uZWN0aW9uU3RhdHVzIHwgbnVsbD4obnVsbClcbiAgY29uc3QgW2NoZWNrLCBzZXRDaGVja10gPSB1c2VTdGF0ZTxDb25uZWN0aW9uQ2hlY2sgfCBudWxsPihudWxsKVxuICBjb25zdCBbbWVzc2FnZSwgc2V0TWVzc2FnZV0gPSB1c2VTdGF0ZSgnJylcbiAgY29uc3QgW2J1c3ksIHNldEJ1c3ldID0gdXNlU3RhdGUoZmFsc2UpXG4gIHVzZUVmZmVjdCgoKSA9PiB7XG4gICAgbGV0IGxpdmUgPSB0cnVlXG4gICAgdm9pZCBjbGllbnQuc3RhdHVzKCkudGhlbih2YWx1ZSA9PiB7IGlmIChsaXZlKSBzZXRTdGF0dXModmFsdWUpIH0sICgpID0+IHsgaWYgKGxpdmUpIHNldE1lc3NhZ2UoJ+aXoOazleiOt+WPlui/nuaOpeeKtuaAgeOAgicpIH0pXG4gICAgcmV0dXJuICgpID0+IHsgbGl2ZSA9IGZhbHNlIH1cbiAgfSwgW2NsaWVudF0pXG4gIGxldCBjb25maWc6IHN0cmluZyB8IG51bGwgPSBudWxsXG4gIHRyeSB7IGlmIChzdGF0dXM/LnByb2R1Y2VyX2F2YWlsYWJsZSAmJiBzdGF0dXMucHJvZHVjZXJfcGF0aCkgY29uZmlnID0gY29kZXhNY3BDb25maWcoc3RhdHVzLnByb2R1Y2VyX3BhdGgsICdjb2RleCcpIH0gY2F0Y2ggeyBjb25maWcgPSBudWxsIH1cbiAgY29uc3QgY29weSA9IGFzeW5jICgpID0+IHtcbiAgICBpZiAoIWNvbmZpZykgcmV0dXJuXG4gICAgdHJ5IHsgYXdhaXQgbmF2aWdhdG9yLmNsaXBib2FyZC53cml0ZVRleHQoY29uZmlnKTsgc2V0TWVzc2FnZSgn6YWN572u5bey5aSN5Yi244CCJykgfSBjYXRjaCB7IHNldE1lc3NhZ2UoJ+WkjeWItuWksei0pe+8jOivt+aJi+WKqOmAieaLqemFjee9ruaWh+acrOOAgicpIH1cbiAgfVxuICBjb25zdCBydW5DaGVjayA9IGFzeW5jICgpID0+IHtcbiAgICBzZXRCdXN5KHRydWUpOyBzZXRNZXNzYWdlKCcnKVxuICAgIHRyeSB7IHNldENoZWNrKGF3YWl0IGNsaWVudC5jaGVjaygpKSB9IGNhdGNoIHsgc2V0Q2hlY2sobnVsbCk7IHNldE1lc3NhZ2UoJ+acrOacuuiHquajgOaXoOazleWujOaIkOOAgicpIH0gZmluYWxseSB7IHNldEJ1c3koZmFsc2UpIH1cbiAgfVxuICByZXR1cm4gPHNlY3Rpb24gY2xhc3NOYW1lPVwiY29ubmVjdGlvbi1wYW5lbFwiIGFyaWEtbGFiZWw9XCLov57mjqXluK7liqlcIj5cbiAgICA8aGVhZGVyIGNsYXNzTmFtZT1cImNvbm5lY3Rpb24taGVhZGluZ1wiPjxoMj7ov57mjqUgQWdlbnQ8L2gyPjxzcGFuIGNsYXNzTmFtZT17YGdhdGV3YXktc3RhdHVzICR7c3RhdHVzPy5nYXRld2F5LnN0YXR1cyA9PT0gJ3JlYWR5JyA/ICdyZWFkeScgOiAnJ31gfT48aSBhcmlhLWhpZGRlbj1cInRydWVcIiAvPnshc3RhdHVzID8gJ+e9keWFs+ajgOa1i+S4rScgOiBzdGF0dXMuZ2F0ZXdheS5zdGF0dXMgPT09ICdyZWFkeScgPyAn5pys5Zyw572R5YWz5Y+v55SoJyA6IGDmnKzlnLDnvZHlhbPkuI3lj6/nlKjvvIgke3N0YXR1cy5nYXRld2F5Lm1lc3NhZ2V977yJYH08L3NwYW4+PC9oZWFkZXI+XG4gICAgPHAgY2xhc3NOYW1lPVwiY29ubmVjdGlvbi1zdWJ0aXRsZVwiPjxzdHJvbmc+5pys5py66Lev5b6EPC9zdHJvbmc+PHNwYW4+5pys5Zyw572R5YWz5LiO6L+e5o6l56iL5bqP55qE6Lev5b6E5L2N572u44CCPC9zcGFuPjwvcD5cbiAgICB7IXN0YXR1cyA/IDxwPuato+WcqOajgOa1i+i/nuaOpeeoi+W6jzwvcD4gOiBjb25maWcgPyA8PjxwPuWwhumFjee9rueymOi0tOWIsCBjb25maWcudG9tbO+8jOeEtuWQjumHjeWQryBDb2RleCBDTEnjgII8L3A+PHByZT57Y29uZmlnfTwvcHJlPjwvPiA6IDxwPui/nuaOpeeoi+W6j+acqumaj+acrOeJiOacrOWuieijheaIlui3r+W+hOS4jeWPr+eUqOOAgjwvcD59XG4gICAgPGRpdiBjbGFzc05hbWU9XCJjb25uZWN0aW9uLWFjdGlvbnNcIj48YnV0dG9uIGNsYXNzTmFtZT1cImNvbm5lY3Rpb24tcHJpbWFyeVwiIG9uQ2xpY2s9e2NvcHl9IGRpc2FibGVkPXshY29uZmlnfT48c3BhbiBhcmlhLWhpZGRlbj1cInRydWVcIj7ilqM8L3NwYW4+IOWkjeWItumFjee9rjwvYnV0dG9uPjxidXR0b24gY2xhc3NOYW1lPVwiY29ubmVjdGlvbi1zZWNvbmRhcnlcIiBvbkNsaWNrPXtydW5DaGVja30gZGlzYWJsZWQ9e2J1c3l9PjxzcGFuIGFyaWEtaGlkZGVuPVwidHJ1ZVwiPuKWtjwvc3Bhbj4ge2J1c3kgPyAn5qOA5p+l5Lit4oCmJyA6ICfmnKzmnLroh6rmo4AnfTwvYnV0dG9uPjwvZGl2PlxuICAgIHtjaGVjayAmJiA8ZGl2IGNsYXNzTmFtZT1cImNvbm5lY3Rpb24tcmVzdWx0XCI+PHAgcm9sZT1cInN0YXR1c1wiPntjaGVjay5zdGF0dXMgPT09ICdwYXNzZWQnID8gJ+acrOacuuiHquajgOmAmui/h+OAgicgOiAn5pys5py66Ieq5qOA5pyq6YCa6L+H44CCJ33ku4Xmo4Dmn6XmnKzlnLDnirbmgIHvvIzlubbmnKror4HmmI4gQWdlbnQg5oiWIEFJIOW3suaOpeWFpeOAgjwvcD48dWw+e2NoZWNrLmNoZWNrcy5tYXAoaXRlbSA9PiA8bGkga2V5PXtpdGVtLm5hbWV9PntpdGVtLm5hbWUgPT09ICdwcm9kdWNlcicgPyAn6L+e5o6l56iL5bqPJyA6ICfmnKzlnLDnvZHlhbMnfe+8mntpdGVtLnN0YXR1cyA9PT0gJ3Bhc3NlZCcgPyAn6YCa6L+HJyA6ICfmnKrpgJrov4cnfTwvbGk+KX08L3VsPjwvZGl2Pn1cbiAgICB7bWVzc2FnZSAmJiA8cCByb2xlPVwic3RhdHVzXCIgY2xhc3NOYW1lPVwiY29ubmVjdGlvbi1tZXNzYWdlXCI+e21lc3NhZ2V9PC9wPn1cbiAgICA8ZGV0YWlscz48c3VtbWFyeT7kuIrmiqXor7TmmI48L3N1bW1hcnk+PHA+6L+e5o6l5ZCO5L2/55SoIHRyYWNlX3dvcmtzcGFjZSDkuIrmiqXku7vliqHlt6XkvZzljLrmoLnnm67lvZXjgILmjInlrp7pmYXov5vluqbkvb/nlKggdHJhY2VfdGFza19zdGFydOOAgXRyYWNlX2ludGVudOOAgXRyYWNlX2FwaeOAgXRyYWNlX2ZpbGXjgIF0cmFjZV9jYWxs44CBdHJhY2VfZG9uZSDlkowgdHJhY2VfdGFza19kb25lIOS4iuaKpeOAgjwvcD48cD5xdWV1ZWQg6KGo56S65bey5o6S6Zif77yMY29tbWl0dGVkIOihqOekuuW3suaPkOS6pO+8m+S7u+WKoee7k+adn+S7jemcgOaYjuehruS4iuaKpeOAguS4iuaKpeWGheWuueeUsSBBZ2VudCDmj5DkvpvjgII8L3A+PC9kZXRhaWxzPlxuICAgIDxkZXRhaWxzPjxzdW1tYXJ5PuacrOacuui3r+W+hDwvc3VtbWFyeT57c3RhdHVzID8gPD48cD7mlbDmja7kvY3nva7vvJp7c3RhdHVzLmRhdGFfcGF0aH08L3A+PHA+56iL5bqP77yae3N0YXR1cy5wcm9kdWNlcl9wYXRoID8/ICfkuI3lj6/nlKgnfTwvcD48Lz4gOiA8cD7mraPlnKjmo4DmtYvmnKzmnLrot6/lvoTjgII8L3A+fTwvZGV0YWlscz5cbiAgPC9zZWN0aW9uPlxufVxuIl19

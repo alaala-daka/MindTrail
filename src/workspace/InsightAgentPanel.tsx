@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { TrailEvent } from '../domain/events'
 import type { SessionProjection } from '../domain/project'
+import { AgentAnswer } from './AgentAnswer'
 import { agentError, agentErrorText, workspaceCandidate, type AgentReference, type OpenedReference, type ReferenceOwner, type SourceLocation, type TaskKey } from './agentClient'
 import type { InsightAgent, InsightInput } from './useInsightAgent'
 
@@ -127,7 +128,7 @@ export function AgentConversation({ agent, session, drawerNode, events, onReveal
           <span className="agent-reply-label">Agent</span>
           <div className="agent-reply-body">
             {turn.status === 'running' ? <p role="status">正在回答…</p> : <>
-              {turn.answer && <p className="agent-answer">{turn.answer}</p>}
+              {turn.answer && <AgentAnswer text={turn.answer} />}
               {turn.error && <p className="agent-error" role="status">{agentErrorText(turn.error)} <button type="button" disabled={!canSend || !controller.canRetry(task, turn.context.nodeId)} onClick={() => controller.sendMessage(task, turn.user, turn.context.nodeId)}>重试此问题</button></p>}
               <AgentReferences agent={agent} events={events} onRevealEvent={onRevealEvent} references={turn.references} owner={{ kind: 'turn', id: turn.requestId }} />
             </>}

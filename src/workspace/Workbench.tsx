@@ -5,6 +5,7 @@ import { GraphCanvas } from '../graph/GraphCanvas'
 import { FactDrawer, type FactFocus } from './FactDrawer'
 import { InsightDrawer } from './InsightDrawer'
 import { ModelSettings } from './ModelSettings'
+import { WindowControls } from './WindowControls'
 import settingIcon from './setting.svg'
 import type { WorkspaceAction, WorkspaceState } from './state'
 import type { Snapshot } from './gateway'
@@ -90,7 +91,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome, insig
 
   return (
     <main className="app">
-      <header className="topbar">
+      <header className="topbar" data-tauri-drag-region="deep">
         <div className="topbar-title">
           <strong className="brand">◈ MindTrail</strong>{onHome && <button onClick={onHome}>连接与任务</button>}<span className="divider" />
           <strong>{state.scenario.title}</strong><span className="badge">{real ? '真实任务' : '内置样例'}</span>
@@ -109,6 +110,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome, insig
           <button ref={restartRef} onClick={() => { clearPendingFocus(); dispatch({ type: 'restart' }) }}>从头演示</button>
           </>}
         </div>
+        <WindowControls />
       </header>
       <div className="workspace-body">
         <aside className="task-list">
