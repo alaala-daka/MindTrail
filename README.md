@@ -23,14 +23,24 @@ npm run dev
 
 打开 `http://localhost:1420`，从左侧选择一个内置样例。点击“继续播放”或“从头演示”观察节点随事件出现，切换“层级视图”和“调用视图”，也可以选中节点并展开“事实详情”。浏览器模式使用内置样例，无需启动桌面网关或配置 AI 服务。
 
-### 在 Windows 桌面端接入 Codex CLI
+### 在 Windows 桌面端连接 Coding Agent
 
 桌面安装候选面向 Windows 11 x64，需要预先安装 Microsoft Edge WebView2 Runtime。如果已取得 MindTrail 的 `MindTrail-setup.exe` 候选包，请在可回退的测试环境试用。已有发布记录将该候选包标为未签名，安装、升级和卸载仍待完整验收。
 
-1. 启动 MindTrail，在首页打开“连接帮助”。确认网关可用，并检查界面是否显示 `mindtrail-producer.exe` 的路径。若连接程序不可用，此构建仍可通过首页的“演示”体验内置样例。
-2. 点击“复制配置”，将生成的 MCP 配置加入自己的 Codex CLI 配置文件 `config.toml`，然后重启 Codex CLI。执行任务期间保持 MindTrail 运行。
-3. 在 Codex 任务中明确要求 Agent 使用 MindTrail 工具上报工作。用 `trace_task_start` 开始任务，用 `trace_intent` 声明计划执行的能力，再按实际进度用 `trace_api`、`trace_file` 和 `trace_call` 报告接口、文件变更和调用关系。用 `trace_done` 标记对应能力完成，最后用 `trace_task_done` 结束任务。
-4. 在 MindTrail 的“真实任务”中打开该任务。工具返回 `queued` 表示事件已进入本地队列，返回 `committed` 表示网关已确认写入。查看地图时，以已提交的事件为准。“本机自检”检查连接程序和本地网关。确认 Codex 端到端接入时，请以实际提交的任务能否出现在“真实任务”列表为准。
+1. 启动 MindTrail，在首页的“连接 Agent”选择客户端，然后点击“连接并打开”。MindTrail 将 `mindtrail` MCP 条目写入当前 Windows 用户的客户端配置，并尝试通过开始菜单或 CLI 打开客户端。界面会显示实际写入的路径。若已有同名但内容不同的条目，请在客户端核对该条目，或使用“复制配置”手动处理。
+2. 打开目标项目，在客户端的 MCP 页面或 `/mcp` 中确认 `mindtrail` 工具可用。若旧会话未加载配置，可新建会话或重开客户端。Qoder CLI 可以用 `/mcp reload`。同一客户端的多个进程共享一个上报队列，切换会话时请先关闭占用该队列的旧进程。
+3. 保持 MindTrail 运行，并明确要求 Agent 使用 MindTrail 工具上报。用 `trace_task_start` 开始任务，用 `trace_workspace` 上报项目根目录，然后按任务进展上报能力、接口、文件和调用关系，用 `trace_task_done` 结束。
+4. 在 MindTrail 的“真实任务”中确认任务出现。`queued` 表示事件已进入本地队列，`committed` 表示网关已确认写入。“本机自检”检查连接程序和本地网关，任务出现在列表中才表示实际完成了上报。
+
+| 客户端 | 默认用户级配置 |
+| --- | --- |
+| Codex 桌面端、CLI、IDE 扩展 | `%USERPROFILE%\.codex\config.toml` |
+| Claude Code CLI | `%USERPROFILE%\.claude.json` |
+| Qoder IDE | `%APPDATA%\Qoder\SharedClientCache\mcp.json` |
+| Qoder CLI | `%USERPROFILE%\.qoder\settings.json` |
+| Qoder CN IDE / CLI | `%USERPROFILE%\.qoder-cn\mcp.json` / `%USERPROFILE%\.qoder-cn\settings.json` |
+| WorkBuddy 桌面端 | `%USERPROFILE%\.workbuddy\mcp.json` |
+| WorkBuddy Code IDE / CLI | `%USERPROFILE%\.codebuddy\mcp.json` / `%USERPROFILE%\.codebuddy\.mcp.json` |
 
 其他接入方式、工具参数及重试约定见 [生产者接入说明](sdk/README.md)。
 

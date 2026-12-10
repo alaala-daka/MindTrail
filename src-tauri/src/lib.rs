@@ -66,7 +66,8 @@ fn app_builder_with_state(
             semantic::commands::read_agent_reference,
             semantic::commands::read_event_source,
             connection::connection_status,
-            connection::connection_check
+            connection::connection_check,
+            connection::connect_agent
         ])
 }
 

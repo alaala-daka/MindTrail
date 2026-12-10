@@ -4,6 +4,29 @@ use std::sync::Arc;
 use tauri::Manager;
 use crate::{distribution, gateway::desktop::{DesktopState, DesktopStatus}};
 
+mod agent;
+#[cfg(windows)]
+mod agent_windows;
+
+#[tauri::command]
+pub(crate) async fn connect_agent(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    client: agent::AgentClient,
+) -> Result<agent::AgentConnection, agent::AgentError> {
+    require_main(window.label()).map_err(|_| agent::AgentError::WrongWindow)?;
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || agent_windows::connect(&app, client))
+            .await.map_err(|_| agent::AgentError::ConfigUnavailable)?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, client);
+        Err(agent::AgentError::UnsupportedPlatform)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all="snake_case")]
 pub(crate) enum ConnectionError { WrongWindow, ProducerNotPackaged, PathUnavailable, GatewayUnavailable }
