@@ -4,7 +4,7 @@ Windows 生产者通过本机网关提交事件。请使用构建好的 `mindtra
 
 ## MCP
 
-Windows Codex CLI 的配置和事件顺序见 [Codex 接入说明](../docs/mindtrail-codex.md)。
+Windows 桌面端可在“连接 Agent”中安装 MCP 配置。各客户端的配置位置和验证步骤见 [Windows 桌面端接入说明](../README.md#在-windows-桌面端连接-coding-agent)。
 
 在支持 MCP stdio 的客户端中配置命令和参数数组：
 

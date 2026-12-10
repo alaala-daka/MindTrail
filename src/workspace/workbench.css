@@ -302,8 +302,12 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* 连接 Agent */
 .connection-home .b-conn-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 14px; margin-top: 12px; }
 .connection-home .b-conn-left, .connection-home .b-conn-right { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
-.connection-home .b-steps { display: flex; flex-direction: column; gap: 6px; }
-.connection-home .b-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.connection-home .b-agent-select { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.connection-home .b-agent-select select { min-width: 0; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-inset); color: inherit; font: inherit; }
+.connection-home .b-agent-result { display: grid; gap: 5px; color: var(--text-2); font-size: 12px; }
+.connection-home .b-agent-result code { font-family: var(--mono); overflow-wrap: anywhere; }
+.connection-home .b-conn-left summary { width: fit-content; cursor: pointer; color: var(--text-2); }
+.connection-home .b-conn-left details[open] .code { margin-top: 7px; }
 .connection-home .b-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* 删除确认 */
