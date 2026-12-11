@@ -142,7 +142,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome, insig
           </div>
           <FactDrawer key={taskKey} session={session} source={real ? 'real' : 'demo'} selectedId={state.selectedId} expanded={state.factsExpanded} tab={state.factTab} onToggle={() => dispatch({ type: 'toggleFacts' })} onTab={tab => dispatch({ type: 'setFactTab', tab })} onOpenInsight={openInsight} focus={factFocus} onLocate={locate} />
         </section>
-        {state.insightNodeId && <InsightDrawer key={JSON.stringify([taskKey, state.insightNodeId, insightOpenSeq])} session={session}
+        {state.insightNodeId && <InsightDrawer key={taskKey} session={session}
           source={real ? 'real' : 'demo'} storeId={state.identity.kind === 'real' ? state.identity.storeId : undefined}
           events={insight?.events ?? state.scenario.events.slice(0, state.appliedCount)} settingsOpen={settingsOpen}
           agent={insight?.input ? { controller: insight.controller, input: insight.input, task: insight.input.task, onSettings: openSettings } : undefined}

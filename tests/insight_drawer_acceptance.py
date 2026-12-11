@@ -117,7 +117,7 @@ def verify_real_drawer(browser, base_url):
     expect(toggle(33)).to_have_attribute('aria-expanded', 'true')
 
     page.locator('.canvas button[data-node-id="beta"]').click()
-    expect(drawer.locator('.insight-header')).to_contain_text('GET /alpha')
+    expect(drawer.locator('.insight-header')).to_contain_text('GET /beta')
     facts_tab = page.get_by_role('tab', name='事实')
     agent_tab = page.get_by_role('tab', name='Agent')
     facts_tab.focus()
@@ -125,7 +125,7 @@ def verify_real_drawer(browser, base_url):
     expect(agent_tab).to_be_focused()
     expect(agent_tab).to_have_attribute('aria-selected', 'true')
     agent = page.get_by_role('tabpanel', name='Agent')
-    expect(agent.get_by_text('本轮发送到')).to_contain_text('GET /beta')
+    expect(agent.get_by_text('本轮发送到')).to_have_count(0)
     agent.get_by_role('textbox', name='向任务 Agent 提问').fill('解释 Beta')
     agent.get_by_role('button', name='发送', exact=True).click()
     expect(agent.get_by_role('button', name='停止')).to_be_visible()

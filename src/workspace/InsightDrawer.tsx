@@ -26,6 +26,16 @@ export type InsightDrawerProps = {
   onRevealEvidence: (ref: CitationRef) => void
 }
 
+const widthPreference = 'mindtrail.insight-width'
+const minimumWidth = 320
+const clampWidth = (value: number) => Math.min(Math.max(Math.round(value), minimumWidth), Math.max(minimumWidth, Math.round(window.innerWidth * 0.7)))
+function storedWidth(): number | null {
+  try {
+    const value = Number(window.localStorage.getItem(widthPreference))
+    return Number.isFinite(value) && value > 0 ? clampWidth(value) : null
+  } catch { return null }
+}
+
 function reachable(session: SessionProjection, from: string, target: string): boolean {
   const seen = new Set([from])
   const pending = [from]
@@ -291,6 +301,14 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
   const closeRef = useRef<HTMLButtonElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const settingsActive = useRef(settingsOpen)
+  const [width, setWidth] = useState<number | null>(storedWidth)
+  const widthRef = useRef(width)
+  const resizing = useRef(false)
+  const applyWidth = (next: number | null) => { widthRef.current = next; setWidth(next) }
+  const saveWidth = () => {
+    if (widthRef.current === null) return
+    try { window.localStorage.setItem(widthPreference, String(widthRef.current)) } catch { /* still applies for this run */ }
+  }
   const [preview, setPreview] = useState<Preview | null>(null)
   const restoreSourceFocus = useRef<HTMLButtonElement | null>(null)
   const closeSource = () => {
@@ -333,6 +351,11 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  useLayoutEffect(() => {
+    const onResize = () => { if (widthRef.current !== null) applyWidth(clampWidth(widthRef.current)) }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const node = nodeId ? session.nodes.get(nodeId) : undefined
   const [tab, setTab] = useState<'facts' | 'agent'>('facts')
   const factsTab = useRef<HTMLButtonElement>(null)
@@ -344,6 +367,14 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
   const [openCards, setOpenCards] = useState<Set<number>>(() => new Set(latest === undefined ? [] : [latest]))
   const initialized = useRef(latest !== undefined)
   const [reveal, setReveal] = useState<{ seq: number } | null>(null)
+  const shownNode = useRef(nodeId)
+  useLayoutEffect(() => {
+    if (shownNode.current === nodeId) return
+    shownNode.current = nodeId
+    initialized.current = latest !== undefined
+    setOpenCards(new Set(latest === undefined ? [] : [latest]))
+    setReveal(null)
+  }, [nodeId, latest])
   useLayoutEffect(() => {
     if (!initialized.current && latest !== undefined) {
       initialized.current = true
@@ -404,7 +435,13 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
   const displayedPreview = visiblePreview && source === 'real' && visiblePreview.revision !== revision
     ? { ...visiblePreview, error: '工作区授权已更新，请重新读取。', result: undefined } : visiblePreview
   const onRetry = () => { if (agent && node) agent.controller.retryAnalysis(agent.task, node.id) }
-  return <aside ref={drawerRef} onKeyDown={trapFocus} className="insight-drawer" data-source-open={Boolean(visiblePreview)} aria-label="节点解读">
+  return <aside ref={drawerRef} onKeyDown={trapFocus} className="insight-drawer" data-source-open={Boolean(visiblePreview)} aria-label="节点解读"
+    style={width === null ? undefined : { '--insight-width': `${width}px` } as React.CSSProperties}>
+    <div className="insight-resizer" aria-hidden="true"
+      onPointerDown={event => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); resizing.current = true }}
+      onPointerMove={event => { if (resizing.current) applyWidth(clampWidth(window.innerWidth - event.clientX)) }}
+      onPointerUp={() => { if (resizing.current) { resizing.current = false; saveWidth() } }}
+      onPointerCancel={() => { resizing.current = false }} />
     <header className="insight-header">
       <div><strong>节点解读</strong><div className="insight-heading"><span>{node?.title ?? '暂无节点'}</span>{node && <button onClick={() => onLocateNode(node.id)}>图中定位</button>}</div></div>
       <button ref={closeRef} className="insight-close" onClick={onClose} aria-label="关闭解读">×</button>
@@ -422,7 +459,7 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
         <button ref={agentTab} type="button" id={`${tabId}-agent-tab`} role="tab" aria-selected={tab === 'agent'} aria-controls={`${tabId}-agent`} tabIndex={tab === 'agent' ? 0 : -1} onClick={() => chooseTab('agent')}>Agent</button>
       </div>
       <div className="insight-fact-view" id={`${tabId}-facts`} role="tabpanel" aria-labelledby={`${tabId}-facts-tab`} hidden={tab !== 'facts'}>
-      <FactScroll>
+      <FactScroll key={nodeId}>
         <h3 className="insight-section-title" aria-label="事实清单">实时接收</h3>
         {agent && (!workspace?.confirmed || candidate && candidate.root !== workspace.confirmed.root) &&
           <WorkspaceConsent agent={agent} session={session} />}
