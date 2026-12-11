@@ -48,13 +48,16 @@ def check_size(browser, width, height):
     else: assert geometry['left'] < geometry['centerRight'] - 100
     if width > 1180:
         node('handler').click()
+        expect(drawer.locator('.insight-heading')).to_contain_text(node('handler').locator('strong').inner_text())
+        node('login-api').dblclick()
         expect(drawer).to_contain_text('POST /api/login')
         expect(drawer.get_by_role('button', name='原话', exact=True)).to_be_visible()
     if width <= 1180:
         candidate = page.locator('[data-node-id]:not([data-node-id=login-api])').evaluate_all('''els => { const d=document.querySelector('.insight-drawer').getBoundingClientRect(); return els.map(el => ({id:el.dataset.nodeId, r:el.getBoundingClientRect()})).find(x => x.r.left >= 186 && x.r.right < d.left && x.r.top >= 48 && x.r.bottom < innerHeight)?.id }''')
         assert candidate, 'no uncovered graph node available'
+        title = node(candidate).locator('strong').inner_text()
         node(candidate).click(); expect(node(candidate)).to_have_attribute('aria-pressed', 'true')
-        expect(drawer).to_contain_text('POST /api/login'); expect(drawer.get_by_role('button', name='原话', exact=True)).to_be_visible()
+        expect(drawer.locator('.insight-heading')).to_contain_text(title)
         camera_before = page.locator('.react-flow__viewport').evaluate('(el) => getComputedStyle(el).transform')
         node(candidate).dblclick(); node(candidate).dblclick()
         drawer.get_by_role('button', name='关闭解读').click()

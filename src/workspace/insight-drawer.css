@@ -3,6 +3,7 @@
   --insight-muted: var(--text-2);
   --insight-line: var(--border-strong);
   --insight-inset: var(--bg-inset);
+  position: relative;
   display: flex;
   --insight-width: clamp(428px, 32.4vw, 520px);
   flex: 0 0 var(--insight-width);
@@ -13,6 +14,8 @@
   border-left: 1px solid var(--border);
   color: var(--text);
 }
+.insight-resizer { position: absolute; inset: 0 auto 0 -3px; width: 7px; cursor: col-resize; touch-action: none; user-select: none; z-index: 1; }
+.insight-resizer:hover { background: var(--insight-line); }
 .insight-drawer[data-source-open="true"] { --insight-width: clamp(620px, 45.2vw, 760px); }
 @media (max-width: 1180px) {
   .insight-drawer { position: absolute; inset: 0 0 0 auto; width: min(var(--insight-width), 100%); z-index: 10; }

@@ -24,10 +24,11 @@ describe('workspace playback', () => {
     expect(workspaceReducer(replay, { type: 'locateNode', nodeId: 'login-api', closeOverlay: true })).toBe(replay)
     expect(workspaceReducer(replay, { type: 'revealEvidence', nodeId: 'login-api', tab: 'quotes', closeOverlay: true })).toBe(replay)
   })
-  it('keeps the insight pinned when selecting another node and closes it for overlay location', () => {
+  it('follows the selected node while the insight drawer is open and closes it for overlay location', () => {
     const opened = workspaceReducer(createWorkspace(auth), { type: 'openInsight', nodeId: 'login-api' })
     const selected = workspaceReducer(opened, { type: 'selectNode', nodeId: 'login' })
-    expect(selected.insightNodeId).toBe('login-api')
+    expect(selected).toMatchObject({ insightNodeId: 'login', selectedId: 'login' })
+    expect(workspaceReducer(createWorkspace(auth), { type: 'selectNode', nodeId: 'login' }).insightNodeId).toBeNull()
     const located = workspaceReducer(selected, { type: 'locateNode', nodeId: 'login-api', closeOverlay: true })
     expect(located).toMatchObject({ insightNodeId: null, selectedId: 'login-api', focus: { nodeId: 'login-api', moveKeyboardFocus: true } })
   })

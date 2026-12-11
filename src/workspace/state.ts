@@ -50,7 +50,7 @@ export function workspaceReducer(state: WorkspaceState, action: WorkspaceAction)
       return { ...state, mode: visible ? state.mode : 'hierarchy', selectedId: action.nodeId, factsExpanded: true, factTab: action.tab, insightNodeId: action.closeOverlay ? null : state.insightNodeId, focus: null }
     }
     case 'focusNode': return { ...state, focusSeq: state.focusSeq + 1, focus: { requestId: state.focusSeq + 1, nodeId: action.nodeId, moveKeyboardFocus: action.moveKeyboardFocus } }
-    case 'selectNode': return { ...state, selectedId: action.nodeId, factsExpanded: true }
+    case 'selectNode': return { ...state, selectedId: action.nodeId, factsExpanded: true, insightNodeId: state.insightNodeId ? action.nodeId : null }
     case 'openInsight': return { ...state, selectedId: action.nodeId, insightNodeId: action.nodeId, factsExpanded: true }
     case 'closeInsight': return { ...state, insightNodeId: null, focus: null }
     case 'setFactTab': return { ...state, factTab: action.tab }
