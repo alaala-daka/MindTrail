@@ -189,7 +189,7 @@ function EventCard({ card, expanded, toggle, analysis, agent, events, onRevealEv
   analysis?: InterfaceAgentState
   agent?: TaskAgentProps
   events: readonly TrailEvent[]
-  onRevealEvent: (seq: number) => boolean
+  onRevealEvent: (seq: number, showAnalysis?: boolean) => boolean
   onRetry: () => void
   active: boolean
   onOpenSource: (seq: number, location: SourceLocation, trigger: HTMLButtonElement, load?: Preview['load']) => void
@@ -228,6 +228,10 @@ function EventCard({ card, expanded, toggle, analysis, agent, events, onRevealEv
             {location.path}:{lineRange(location)}
           </button> : ('path' in event.payload && event.payload.path ? `${event.payload.path}（未上报行号）` : '尚未上报')}</dd></div>}
       </dl>
+      {event.type === 'api.expose' && inspection && !current && inspection.missing.length > 0 &&
+        <button type="button" className="event-source-link" onClick={() => onRevealEvent(inspection.triggerSeq, true)}>
+          查看接口补充分析 · #{inspection.triggerSeq}
+        </button>}
       <div className="event-raw">
         <button type="button" aria-expanded={raw} aria-controls={`${id}-raw`} onClick={() => setRaw(value => !value)}>原始事件</button>
         <pre id={`${id}-raw`} hidden={!raw}>{raw && JSON.stringify(event, null, 2)}</pre>
@@ -366,7 +370,7 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
   const latest = facts[facts.length - 1]?.event.seq
   const [openCards, setOpenCards] = useState<Set<number>>(() => new Set(latest === undefined ? [] : [latest]))
   const initialized = useRef(latest !== undefined)
-  const [reveal, setReveal] = useState<{ seq: number } | null>(null)
+  const [reveal, setReveal] = useState<{ seq: number; showAnalysis: boolean } | null>(null)
   const shownNode = useRef(nodeId)
   useLayoutEffect(() => {
     if (shownNode.current === nodeId) return
@@ -384,6 +388,13 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
   useLayoutEffect(() => {
     if (!reveal || tab !== 'facts') return
     const card = drawerRef.current?.querySelector(`[data-event-seq="${reveal.seq}"]`)
+    const details = reveal.showAnalysis && card?.querySelector<HTMLDetailsElement>('details.event-analysis')
+    if (details) {
+      details.open = true
+      details.scrollIntoView?.({ block: 'start' })
+      details.querySelector('summary')?.focus({ preventScroll: true })
+      return
+    }
     card?.scrollIntoView?.({ block: 'nearest' })
     card?.querySelector('button')?.focus({ preventScroll: true })
   }, [reveal, tab])
@@ -394,11 +405,11 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
       void agent.controller.refreshWorkspace(agent.task)
     }
   }
-  const revealEvent = (seq: number) => {
+  const revealEvent = (seq: number, showAnalysis = false) => {
     if (!facts.some(card => card.event.seq === seq)) return false
     setTab('facts')
     setOpenCards(previous => new Set(previous).add(seq))
-    setReveal({ seq })
+    setReveal({ seq, showAnalysis })
     return true
   }
   const analysis = node && agent?.controller.view(agent.task).interfaces.get(node.id)
@@ -468,12 +479,15 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
         {analysis?.error && !analysis.inspection && agent && <p role="status" className={analysis.error === 'stale_evidence' ? 'agent-status' : 'agent-error'}>{agentErrorText(analysis.error)} <button type="button" onClick={onRetry}>{analysis.error === 'stale_evidence' ? '重新检查' : '重试分析'}</button></p>}
         <div className="event-cards">
           {facts.map(card => <EventCard key={card.id} card={card} expanded={openCards.has(card.event.seq)}
-            toggle={() => setOpenCards(current => {
-              const next = new Set(current)
-              if (next.has(card.event.seq)) next.delete(card.event.seq)
-              else next.add(card.event.seq)
-              return next
-            })} analysis={analysis} agent={agent} events={events} onRevealEvent={revealEvent} onRetry={onRetry}
+            toggle={() => {
+              if (!openCards.has(card.event.seq) && agent && node.kind === 'api') agent.controller.prioritize(agent.task, node.id)
+              setOpenCards(current => {
+                const next = new Set(current)
+                if (next.has(card.event.seq)) next.delete(card.event.seq)
+                else next.add(card.event.seq)
+                return next
+              })
+            }} analysis={analysis} agent={agent} events={events} onRevealEvent={revealEvent} onRetry={onRetry}
             active={preview?.seq === card.event.seq} onOpenSource={(seq, location, trigger, load) => { void openSource(seq, location, trigger, load) }} />)}
         </div>
       </FactScroll>

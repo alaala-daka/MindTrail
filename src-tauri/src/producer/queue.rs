@@ -288,6 +288,70 @@ mod tests {
         with_queue(&root,QueueMode::Mcp,"sample",|q| { let heads=q.session_heads()?; assert_eq!(heads.len(),1); assert_eq!(heads[0].id,a); assert_eq!(heads[0].status,"rejected"); assert_eq!(q.get_for_caller(a+1),Err("session_blocked")); assert_eq!(q.get_for_caller(b)?.unwrap().status,"committed"); Ok(()) }).unwrap();
         eprintln!("isolated queue fixture retained: {}",base.display());
     }
+    #[test]
+    fn preflight_reports_semantic_conflicts_without_persisting() {
+        let mut random=[0u8;16]; getrandom::fill(&mut random).unwrap(); let suffix:String=random.iter().map(|b|format!("{b:02x}")).collect();
+        let base=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("MindTrailPreflight-{suffix}")); std::fs::create_dir(&base).unwrap(); let root=base.join("state");
+        with_queue(&root,QueueMode::Mcp,"sample",|q| {
+            let start=serde_json::json!({"title":"T","goal":"G","project":"P"});
+            let file=|id:&str| serde_json::json!({"id":id,"path":"p","action":"modify","stats":{"add":1,"del":0}});
+            assert_eq!(q.admit_mcp("s","intent","capability.intent",&serde_json::json!({"id":"c","title":"C"})),Err("task_not_started"));
+            q.admit_mcp("s","start","task.start",&start)?;
+            assert_eq!(q.admit_mcp("s","again","task.start",&start),Err("task_already_started"));
+            q.admit_mcp("s","intent","capability.intent",&serde_json::json!({"id":"c","title":"C"}))?;
+            assert_eq!(q.admit_mcp("s","clash","file.change",&file("c")),Err("node_id_conflict"));
+            assert_eq!(q.admit_mcp("s","reserved","file.change",&file("root")),Err("node_id_conflict"));
+            assert_eq!(q.admit_mcp("s","orphan","capability.done",&serde_json::json!({"id":"missing"})),Err("invalid_reference"));
+            assert_eq!(q.admit_mcp("s","dangling","call.edge",&serde_json::json!({"from":"c","to":"c","kind":"calls"})),Err("invalid_reference"));
+            q.admit_mcp("s","api","api.expose",&serde_json::json!({"id":"a","kind":"fn","signature":"f()"}))?;
+            q.admit_mcp("s","edge","call.edge",&serde_json::json!({"from":"a","to":"a","kind":"calls"}))?;
+            q.admit_mcp("s","done","capability.done",&serde_json::json!({"id":"c"}))?;
+            let count:i64=q.conn.query_row("SELECT count(*) FROM entries",[],|r|r.get(0)).map_err(super::failure)?;
+            assert_eq!(count,5);
+            q.admit_mcp("s","close","task.done",&serde_json::json!({}))?;
+            assert_eq!(q.admit_mcp("s","late","capability.intent",&serde_json::json!({"id":"d","title":"D"})),Err("task_closed"));
+            Ok(())
+        }).unwrap();
+        eprintln!("isolated queue fixture retained: {}",base.display());
+    }
+    #[test]
+    fn replacing_a_rejected_head_unblocks_the_session() {
+        let mut random=[0u8;16]; getrandom::fill(&mut random).unwrap(); let suffix:String=random.iter().map(|b|format!("{b:02x}")).collect();
+        let base=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("MindTrailReplace-{suffix}")); std::fs::create_dir(&base).unwrap(); let root=base.join("state");
+        let receipt=|op:&str,seq:u64| serde_json::json!({"accepted":1,"duplicates":0,"last_seq":seq,"results":[{"operation_id":op,"seq":seq}]}).to_string();
+        let file=|id:&str| serde_json::json!({"id":id,"path":"p","action":"create","stats":{"add":1,"del":0}});
+        let head=with_queue(&root,QueueMode::Mcp,"sample",|q| {
+            let start=q.admit_mcp("s","start","task.start",&serde_json::json!({"title":"T","goal":"G","project":"P"}))?;
+            let intent=q.admit_mcp("s","intent","capability.intent",&serde_json::json!({"id":"c","title":"C"}))?;
+            let head=q.admit_mcp("s","file","file.change",&file("f"))?;
+            q.admit_mcp("s","done","capability.done",&serde_json::json!({"id":"c"}))?;
+            q.save_outcome(start,"committed",&receipt("start",1))?;
+            q.save_outcome(intent,"committed",&receipt("intent",2))?;
+            q.save_outcome(head,"rejected",r#"{"code":"node_id_conflict","index":0,"last_seq":2}"#)?;
+            Ok(head)
+        }).unwrap();
+        with_queue(&root,QueueMode::Mcp,"sample",|q| {
+            assert_eq!(q.get_for_caller(head+1),Err("session_blocked"));
+            assert_eq!(q.admit_mcp("s","late","capability.intent",&serde_json::json!({"id":"d","title":"D"})),Err("session_blocked"));
+            assert_eq!(q.replace_rejected_mcp("s","missing","x","file.change",&file("g")),Err("retry_target_missing"));
+            assert_eq!(q.replace_rejected_mcp("s","start","x","file.change",&file("g")),Err("retry_target_not_rejected"));
+            assert_eq!(q.replace_rejected_mcp("s","file","start","file.change",&file("g")),Err("operation_conflict"));
+            assert_eq!(q.replace_rejected_mcp("s","file","fixed","file.change",&file("c")),Err("node_id_conflict"));
+            assert_eq!(q.get(head)?.unwrap().status,"rejected");
+            assert_eq!(q.replace_rejected_mcp("s","file","fixed","file.change",&file("g"))?,head);
+            let entry=q.get(head)?.unwrap();
+            assert_eq!(entry.status,"pending"); assert!(entry.outcome.is_none());
+            assert_eq!(q.get_for_caller(head+1)?.unwrap().status,"pending");
+            assert_eq!(q.session_heads()?.iter().map(|e|e.id).collect::<Vec<_>>(),vec![head]);
+            assert_eq!(q.replace_rejected_mcp("s","file","again","file.change",&file("h")),Err("retry_target_missing"));
+            q.admit_mcp("t","t1","task.start",&serde_json::json!({"title":"T","goal":"G","project":"P"}))?;
+            let second=q.admit_mcp("t","t2","capability.intent",&serde_json::json!({"id":"c","title":"C"}))?;
+            q.save_outcome(second,"rejected",r#"{"code":"node_id_conflict","index":0,"last_seq":0}"#)?;
+            assert_eq!(q.replace_rejected_mcp("t","t2","t3","capability.intent",&serde_json::json!({"id":"d","title":"D"})),Err("retry_target_not_head"));
+            Ok(())
+        }).unwrap();
+        eprintln!("isolated queue fixture retained: {}",base.display());
+    }
 }
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -304,6 +368,9 @@ impl std::fmt::Debug for Entry {
 }
 pub struct Queue { conn: Connection, mode: QueueMode }
 fn failure<T>(_: T) -> &'static str { "queue_corrupt" }
+fn node_kind(kind: &str) -> Option<crate::protocol::NodeKind> {
+    match kind { "capability.intent" => Some(crate::protocol::NodeKind::Capability), "api.expose" => Some(crate::protocol::NodeKind::Api), "file.change" => Some(crate::protocol::NodeKind::File), _ => None }
+}
 pub(super) fn valid_outcome(mode: QueueMode, entry: &Entry, status: &str, value: &serde_json::Value) -> bool {
     let Some(object)=value.as_object() else { return false; };
     let safe = |v: Option<&serde_json::Value>| v.and_then(|n|n.as_u64()).filter(|n|*n<=crate::protocol::MAX_SAFE_INTEGER);
@@ -471,6 +538,39 @@ impl Queue {
         tx.execute("INSERT INTO entries(session,batch_id,normalized,request,status) VALUES (?1,?2,?3,?4,'pending')",params![session,batch_id,normalized.to_string(),bytes]).map_err(failure)?;
         let id=tx.last_insert_rowid();#[cfg(feature="producer-test-fixture")] super::faults::barrier("before_local_commit");tx.commit().map_err(failure)?;#[cfg(feature="producer-test-fixture")] super::faults::barrier("after_local_commit");Ok(id)
     }
+    /// Mirrors the gateway session rules before an operation is persisted, so a semantic rejection is
+    /// reported to the caller instead of sealing the session behind a rejected head. Admission also
+    /// refuses a session that already has a rejected entry, because nothing queued behind it can be delivered.
+    fn preflight_mcp(conn:&Connection, session:&str, kind:&str, payload:&serde_json::Value, before_id:Option<i64>) -> Result<(), &'static str> {
+        let mut started=false; let mut done=false; let mut nodes=std::collections::HashMap::new();
+        {
+            let mut stmt=conn.prepare("SELECT request FROM entries WHERE session=?1 AND status!='rejected' AND (?2 IS NULL OR id<?2) ORDER BY id").map_err(failure)?;
+            let rows=stmt.query_map(params![session,before_id],|r|r.get::<_,Vec<u8>>(0)).map_err(failure)?;
+            for row in rows {
+                let request=row.map_err(failure)?;
+                for item in crate::protocol::decode_append(&request).map_err(failure)?.items() {
+                    match item.kind() { "task.start"=>started=true, "task.done"=>done=true, _=>{} }
+                    if let (Some(nk),Some(id))=(node_kind(item.kind()),item.payload()["id"].as_str()) { nodes.insert(id.to_owned(),nk); }
+                }
+            }
+        }
+        if before_id.is_none() && conn.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE session=?1 AND status='rejected')",[session],|r|r.get::<_,bool>(0)).map_err(failure)? { return Err("session_blocked"); }
+        if done { return Err("task_closed"); }
+        if !started && kind!="task.start" { return Err("task_not_started"); }
+        if started && kind=="task.start" { return Err("task_already_started"); }
+        if let Some(nk)=node_kind(kind) {
+            let id=payload["id"].as_str().ok_or("invalid_request")?;
+            if id=="root" || id=="unassigned" || nodes.get(id).is_some_and(|old|*old!=nk) { return Err("node_id_conflict"); }
+            nodes.insert(id.to_owned(),nk);
+        }
+        if kind=="capability.done" && nodes.get(payload["id"].as_str().ok_or("invalid_request")?)!=Some(&crate::protocol::NodeKind::Capability) { return Err("invalid_reference"); }
+        if kind=="call.edge" {
+            for key in ["from","to"] {
+                if !matches!(nodes.get(payload[key].as_str().ok_or("invalid_request")?),Some(&crate::protocol::NodeKind::Api)|Some(&crate::protocol::NodeKind::File)) { return Err("invalid_reference"); }
+            }
+        }
+        Ok(())
+    }
     pub fn admit_mcp(&mut self, session: &str, operation_id: &str, kind: &str, payload: &serde_json::Value) -> Result<i64, &'static str> {
         if self.mode != QueueMode::Mcp || session.trim().is_empty() || operation_id.trim().is_empty() { return Err("invalid_request"); }
         let candidate = serde_json::json!({"v":1,"session":session,"operation_id":operation_id,"ts":"2000-01-01T00:00:00Z","type":kind,"payload":payload});
@@ -481,12 +581,40 @@ impl Queue {
         let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failure)?;
         let old:Option<(i64,String)>=tx.query_row("SELECT id,normalized FROM entries WHERE session=?1 AND operation_id=?2",params![session,operation_id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(failure)?;
         if let Some((id,value))=old { let old=crate::protocol::raw::parse_strict_value(value.as_bytes(), 2*1024*1024).map_err(failure)?; if old!=normalized { return Err("operation_conflict"); } drop(tx); self.get(id)?.ok_or("queue_corrupt")?; return Ok(id); }
+        Self::preflight_mcp(&tx, session, item.kind(), item.payload(), None)?;
         let timestamp = time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).map_err(failure)?;
         let event = serde_json::json!({"v":1,"session":session,"operation_id":operation_id,"ts":timestamp,"type":kind,"payload":item.payload()});
         let bytes = serde_json::to_vec(&vec![event]).map_err(failure)?;
         crate::protocol::decode_append(&bytes).map_err(failure)?;
         tx.execute("INSERT INTO entries(session,operation_id,normalized,request,status) VALUES (?1,?2,?3,?4,'pending')",params![session,operation_id,normalized.to_string(),bytes]).map_err(failure)?;
         let id=tx.last_insert_rowid();#[cfg(feature="producer-test-fixture")] super::faults::barrier("before_local_commit");tx.commit().map_err(failure)?;#[cfg(feature="producer-test-fixture")] super::faults::barrier("after_local_commit");Ok(id)
+    }
+    /// Replaces a rejected session head in place. A gateway rejection never wrote the event, and the
+    /// queue delivers one head at a time, so nothing after the head has been observed by the gateway.
+    pub fn replace_rejected_mcp(&mut self, session:&str, retry_of:&str, operation_id:&str, kind:&str, payload:&serde_json::Value) -> Result<i64,&'static str> {
+        if self.mode!=QueueMode::Mcp || session.trim().is_empty() || retry_of.trim().is_empty() || operation_id.trim().is_empty() { return Err("invalid_request"); }
+        let candidate=serde_json::json!({"v":1,"session":session,"operation_id":operation_id,"ts":"2000-01-01T00:00:00Z","type":kind,"payload":payload});
+        let candidate_bytes=serde_json::to_vec(&vec![candidate]).map_err(failure)?;
+        let batch=crate::protocol::decode_append(&candidate_bytes).map_err(|_|"invalid_request")?;
+        let item=&batch.items()[0];
+        let normalized=serde_json::json!({"type":item.kind(),"payload":item.payload()});
+        let timestamp=time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).map_err(failure)?;
+        let event=serde_json::json!({"v":1,"session":session,"operation_id":operation_id,"ts":timestamp,"type":kind,"payload":item.payload()});
+        let bytes=serde_json::to_vec(&vec![event]).map_err(failure)?;
+        crate::protocol::decode_append(&bytes).map_err(|_|"invalid_request")?;
+        let tx=self.conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failure)?;
+        let target:Option<(i64,String)>=tx.query_row("SELECT id,status FROM entries WHERE session=?1 AND operation_id=?2",params![session,retry_of],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(failure)?;
+        let Some((id,status))=target else {return Err("retry_target_missing")};
+        if status!="rejected" {return Err("retry_target_not_rejected");}
+        let not_head:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE session=?1 AND id<?2 AND status!='committed') OR EXISTS(SELECT 1 FROM entries WHERE session=?1 AND id>?2 AND status='committed')",params![session,id],|r|r.get(0)).map_err(failure)?;
+        if not_head {return Err("retry_target_not_head");}
+        let taken:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE session=?1 AND operation_id=?2)",params![session,operation_id],|r|r.get(0)).map_err(failure)?;
+        if taken {return Err("operation_conflict");}
+        Self::preflight_mcp(&tx, session, item.kind(), item.payload(), Some(id))?;
+        let changed=tx.execute("UPDATE entries SET operation_id=?1,normalized=?2,request=?3,status='pending',outcome=NULL WHERE id=?4 AND status='rejected'",params![operation_id,normalized.to_string(),bytes,id]).map_err(failure)?;
+        if changed!=1 {return Err("queue_corrupt");}
+        tx.commit().map_err(failure)?;
+        Ok(id)
     }
     pub fn bind_if_unset(&mut self, store_id: &str) -> Result<(), &'static str> {
         if store_id.len()!=64 || !store_id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) { return Err("invalid_request"); }

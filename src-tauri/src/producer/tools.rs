@@ -1,6 +1,6 @@
 use serde_json::{json,Map,Value};
 
-pub struct NormalizedOperation { pub session:String, pub operation_id:String, pub kind:&'static str, pub payload:Value }
+pub struct NormalizedOperation { pub session:String, pub operation_id:String, pub kind:&'static str, pub payload:Value, pub retry_of:Option<String> }
 struct Definition { name:&'static str, kind:&'static str, required:&'static [&'static str], optional:&'static [&'static str] }
 const DEFINITIONS:[Definition;8]=[
     Definition{name:"trace_task_start",kind:"task.start",required:&["title","goal","project"],optional:&[]},
@@ -28,6 +28,7 @@ fn field_schema(tool:&str, field:&str)->Value {
             "description": "Absolute local project directory to propose for desktop confirmation (up to 4096 UTF-8 bytes).",
         }),
         (_,"summary")=>json!({"type":"string","description":"Describe the observed behavior or completed work. For an API, include input, output and relevant error behavior when known."}),
+        (_,"retry_of")=>json!({"type":"string","description":"operation_id of the rejected session-head event this call replaces. Use it to resend a corrected event and unblock the session."}),
         _=>json!({"type":"string"}),
     }
 }
@@ -35,6 +36,7 @@ pub fn schemas()->Vec<(&'static str,Value)> {
     DEFINITIONS.iter().map(|d| {
         let mut properties=Map::new();
         for field in ["session","operation_id","quote","context"].into_iter().chain(d.required.iter().copied()).chain(d.optional.iter().copied()) {properties.insert(field.to_owned(),field_schema(d.name,field));}
+        properties.insert("retry_of".to_owned(),field_schema(d.name,"retry_of"));
         let mut required=vec!["session","operation_id"]; required.extend_from_slice(d.required);
         (d.name,json!({"type":"object","properties":properties,"required":required,"additionalProperties":false}))
     }).collect()
@@ -43,18 +45,19 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
     let d=DEFINITIONS.iter().find(|d|d.name==name).ok_or("unknown_tool")?;
     let object=arguments.as_object().ok_or("invalid_arguments")?;
     for (key,value) in object {
-        if !["session","operation_id","quote","context"].contains(&key.as_str()) && !d.required.contains(&key.as_str()) && !d.optional.contains(&key.as_str()) {return Err("invalid_arguments")}
+        if !["session","operation_id","quote","context","retry_of"].contains(&key.as_str()) && !d.required.contains(&key.as_str()) && !d.optional.contains(&key.as_str()) {return Err("invalid_arguments")}
         if matches!(key.as_str(), "start_line" | "end_line" | "add" | "del") {
             if !value.as_u64().is_some_and(|n|n<=crate::protocol::MAX_SAFE_INTEGER) {return Err("invalid_arguments")}
         } else if !value.is_string() {return Err("invalid_arguments")}
         let s=value.as_str().unwrap_or("");
         if matches!((name,key.as_str()),("trace_api","kind")) && !["http","cli","fn"].contains(&s) || matches!((name,key.as_str()),("trace_file","action")) && !["create","modify","delete"].contains(&s) || matches!((name,key.as_str()),("trace_call","kind")) && !["calls","imports"].contains(&s) {return Err("invalid_arguments")}
+        if key=="retry_of" && s.trim().is_empty() {return Err("invalid_arguments")}
     }
     for field in ["session","operation_id"].into_iter().chain(d.required.iter().copied()) {if !object.get(field).and_then(Value::as_str).is_some_and(|s|!s.trim().is_empty()) {return Err("invalid_arguments")}}
     let mut payload=Map::new();
     for (key,value) in object {
         let field = match key.as_str() {
-            "session" | "operation_id" | "add" | "del" => continue,
+            "session" | "operation_id" | "add" | "del" | "retry_of" => continue,
             "capability" => "capabilityId",
             "workspace_root" => "workspaceRoot",
             "start_line" => "startLine",
@@ -71,7 +74,7 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
     {
         return Err("invalid_arguments");
     }
-    Ok(NormalizedOperation{session:object["session"].as_str().unwrap().into(),operation_id:object["operation_id"].as_str().unwrap().into(),kind:d.kind,payload:Value::Object(payload)})
+    Ok(NormalizedOperation{session:object["session"].as_str().unwrap().into(),operation_id:object["operation_id"].as_str().unwrap().into(),kind:d.kind,payload:Value::Object(payload),retry_of:object.get("retry_of").and_then(Value::as_str).map(str::to_owned)})
 }
 
 #[cfg(test)] mod tests {
@@ -144,5 +147,16 @@ pub fn normalize_tool(name:&str,arguments:&Value)->Result<NormalizedOperation,&'
             ("trace_file","action",json!({"session":"s","operation_id":"o","id":"f","path":"p"}),vec!["create","modify","delete"],"read"),
             ("trace_call","kind",json!({"session":"s","operation_id":"o","from":"a","to":"b"}),vec!["calls","imports"],"fn")
         ] {let schema=schemas().into_iter().find(|(name,_)|*name==tool).unwrap().1;for item in valid {let mut args=base.clone();args[key]=json!(item);assert!(normalize_tool(tool,&args).is_ok());assert!(schema["properties"][key]["enum"].as_array().unwrap().iter().any(|v|v==item));}let mut args=base;args[key]=json!(invalid);assert!(normalize_tool(tool,&args).is_err());}
+    }
+    #[test] fn retry_of_is_accepted_and_never_reaches_the_payload() {
+        let args=json!({"session":"s","operation_id":"o2","retry_of":"o1","id":"f","path":"x","action":"create"});
+        let operation=normalize_tool("trace_file",&args).unwrap();
+        assert_eq!(operation.retry_of.as_deref(),Some("o1"));
+        assert!(!operation.payload.as_object().unwrap().contains_key("retry_of"));
+        let plain=json!({"session":"s","operation_id":"o2","id":"f","path":"x","action":"create"});
+        assert_eq!(normalize_tool("trace_file",&plain).unwrap().retry_of,None);
+        let schema=schemas().into_iter().find(|(n,_)|*n=="trace_file").unwrap().1;
+        assert_eq!(schema["properties"]["retry_of"]["type"],"string");
+        for invalid in [json!(" "),json!(1),Value::Null] {let mut bad=args.clone();bad["retry_of"]=invalid;assert!(normalize_tool("trace_file",&bad).is_err());}
     }
 }

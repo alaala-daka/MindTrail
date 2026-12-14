@@ -18,8 +18,8 @@ export default function App({ client = desktopClient, agentClient = insightAgent
   const [app, send] = useReducer(appReducer, { workspace: createWorkspace(scenarios[0]), snapshot: null })
   const { workspace: state, snapshot } = app
   const [scope, setScope] = useState<InspectionScope>(() => {
-    try { return window.localStorage.getItem(inspectionScopePreference) === 'background' ? 'background' : 'interface' }
-    catch { return 'interface' }
+    try { return window.localStorage.getItem(inspectionScopePreference) === 'interface' ? 'interface' : 'background' }
+    catch { return 'background' }
   })
   const insight = useInsightAgent(agentClient, state, snapshot, desktop && !welcome, scope)
   const changeScope = (next: InspectionScope) => {

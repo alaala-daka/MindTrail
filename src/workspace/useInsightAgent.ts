@@ -46,14 +46,14 @@ export function getInsightInput(state: WorkspaceState, snapshot: Snapshot | null
     (!terminal || session.status === 'done')
   return {
     task: { storeId: identity.storeId, sessionId: identity.session }, events, session, ready,
-    background: scope === 'background' && !terminal && session.status === 'running',
+    background: scope === 'background',
     openApi: state.insightNodeId && session.nodes.get(state.insightNodeId)?.kind === 'api' ? state.insightNodeId : null,
     drawerNode: state.insightNodeId, selectedNode: state.selectedId,
   }
 }
 
 type Job = { context: AgentContext; requestId: string; fingerprint: string; revision: string }
-type Lane = { pending: Set<string>; inspectedPrefix: number; inspecting?: { nodeId: string }; job?: Job }
+type Lane = { pending: Set<string>; priority?: string; inspectedPrefix: number; inspecting?: { nodeId: string }; job?: Job }
 const emptyTask = (): TaskAgentState => ({ turns: [], interfaces: new Map() })
 
 export class InsightAgent {
@@ -104,6 +104,25 @@ export class InsightAgent {
       void this.refreshWorkspace(input.task)
     }
     this.collect()
+    if (laneChanged || (input.openApi && input.openApi !== previous.openApi) ||
+      (input.background && !input.openApi && input.selectedNode !== previous.selectedNode)) {
+      const target = input.openApi ?? (input.background ? input.selectedNode : null)
+      this.lane.priority = undefined
+      if (target && input.session.nodes.get(target)?.kind === 'api') this.prioritize(input.task, target)
+    }
+    this.drain()
+  }
+
+  prioritize(task: TaskKey, nodeId: string) {
+    const input = this.input
+    if (!input || taskKey(input.task) !== taskKey(task) || input.session.nodes.get(nodeId)?.kind !== 'api' ||
+      (!input.background && input.openApi !== nodeId)) return
+    // Reopening a card may retry an empty completion. Passive updates still respect the failure cache.
+    const key = JSON.stringify([task.storeId, task.sessionId, nodeId])
+    if (this.attempts.get(key)?.error === 'empty_answer') this.attempts.delete(key)
+    this.lane.priority = nodeId
+    if (this.lane.job?.context.nodeId === nodeId || this.lane.inspecting?.nodeId === nodeId) return
+    this.lane.pending.add(nodeId)
     this.drain()
   }
 
@@ -141,7 +160,7 @@ export class InsightAgent {
     const lane = this.lane
     if (!input?.ready || lane.inspecting || this.authorizationChanges || this.view(input.task).confirming ||
       [...this.retiring].some(job => taskKey(job.context) === taskKey(input.task))) return
-    const nodeId = lane.job
+    const nodeId = lane.priority && lane.pending.has(lane.priority) ? lane.priority : lane.job
       ? (lane.pending.has(lane.job.context.nodeId) ? lane.job.context.nodeId : undefined)
       : input.openApi && lane.pending.has(input.openApi) ? input.openApi : lane.pending.values().next().value
     if (!nodeId) return
@@ -173,16 +192,29 @@ export class InsightAgent {
       if (this.workspaceRequests.get(taskKey(task)) === workspaceRequest) this.patchTask(task, { workspace: inspection.workspace })
       const { fingerprint, missing, configured, workspace } = inspection
       const revision = workspace.confirmed?.revision
-      if (lane.job && (lane.job.fingerprint !== fingerprint || lane.job.revision !== revision || !configured || !missing.length)) {
+      if (lane.job?.context.nodeId === nodeId && (lane.job.fingerprint !== fingerprint || lane.job.revision !== revision || !configured || !missing.length)) {
         this.stopAnalysis()
         if (configured && revision && missing.length) lane.pending.add(nodeId)
         return
       }
-      if (lane.job || !missing.length || !configured || !revision) return
+      if (lane.job?.context.nodeId === nodeId || inspection.cached || !missing.length || !configured || !revision) return
       const token = JSON.stringify([fingerprint, revision])
       if (this.completed.get(attemptKey) === token) return
       const failed = this.attempts.get(attemptKey)
       if (failed?.token === token) { this.patchInterface(task, nodeId, { error: failed.error }); return }
+      // Check eligibility before cancelling anything. A newer selection may have arrived during inspection.
+      if (lane.job) {
+        lane.pending.add(nodeId)
+        if (lane.priority === nodeId) {
+          lane.pending.add(lane.job.context.nodeId)
+          this.stopAnalysis()
+        }
+        return
+      }
+      if (lane.priority && lane.pending.has(lane.priority) && lane.priority !== nodeId) {
+        lane.pending.add(nodeId)
+        return
+      }
       const job = { context, requestId: crypto.randomUUID(), fingerprint, revision }
       lane.job = job
       this.patchInterface(task, nodeId, { running: true })
@@ -244,8 +276,7 @@ export class InsightAgent {
   retryAnalysis(task: TaskKey, nodeId: string) {
     if (!this.input || taskKey(task) !== taskKey(this.input.task)) return
     this.attempts.delete(JSON.stringify([task.storeId, task.sessionId, nodeId]))
-    this.lane.pending.add(nodeId)
-    this.drain()
+    this.prioritize(task, nodeId)
   }
 
   private async refreshStatus() {

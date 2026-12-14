@@ -80,7 +80,7 @@ export function ModelSettings({ onClose, onSaved, scope = 'interface', onScopeCh
             <legend>自动分析检查范围</legend>
             <label><input type="radio" name="inspection-scope" checked={scope === 'interface'} onChange={() => onScopeChange('interface')} /> 当前接口</label>
             <label><input type="radio" name="inspection-scope" checked={scope === 'background'} onChange={() => onScopeChange('background')} /> 后台检查</label>
-            <p>后台检查仅用于当前运行中的真实任务。</p>
+            <p>后台检查会自动补充当前真实任务中缺失的接口用途和实现位置，包括已完成的任务。优先分析你点击的接口，可能产生模型调用费用。</p>
           </fieldset>}
           <form className="settings-card" onSubmit={save}>
             <div className="settings-card-title"><div><h4>模型 API</h4><p>支持 DeepSeek、Kimi、GLM、GPT 和 Claude。</p></div><span className="settings-protocol">HTTPS</span></div>

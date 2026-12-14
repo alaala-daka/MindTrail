@@ -13,7 +13,7 @@ export function workspaceCandidate(workspace: WorkspaceView | undefined, committ
 }
 export type MissingEvidence = 'purpose' | 'implementation'
 export type Analysis = { id: string; triggerSeq: number; fingerprint: string; generatedAt: number; text: string; references: AgentReference[]; updated: boolean }
-export type InterfaceInspection = { fingerprint: string; triggerSeq: number; missing: MissingEvidence[]; analyses: Analysis[]; configured: boolean; workspace: WorkspaceView }
+export type InterfaceInspection = { cached?: boolean; fingerprint: string; triggerSeq: number; missing: MissingEvidence[]; analyses: Analysis[]; configured: boolean; workspace: WorkspaceView }
 export type Turn = { requestId: string; context: AgentContext; user: string; status: 'running' | 'done' | 'cancelled' | 'failed'; answer: string | null; references: AgentReference[]; error: string | null }
 export type OpenedReference =
   | { kind: 'event'; seq: number }
@@ -70,7 +70,12 @@ export function agentErrorText(error: string): string {
     rate_limited: '模型服务请求过多，请稍后重试。',
     provider_unavailable: '模型服务暂时不可用，请重试。',
     provider_rejected: '模型服务拒绝了请求，请检查 API 地址、模型 ID 和工具调用支持。',
-    invalid_output: '模型返回了无法读取的结果，请重试。',
+    invalid_output: '模型响应格式异常，请检查模型是否支持工具调用。',
+    output_truncated: '模型输出被截断，请缩小提问范围后重试。',
+    answer_too_long: '回答超过 16000 字，请分步提问。',
+    empty_answer: '模型未返回正文，纯文本重试也为空。请稍后重试或切换模型。',
+    invalid_tool_call: '模型请求的工具或参数无效，请重试或更换模型。',
+    tool_limit: '已达到工具调用上限，模型未能完成回答。请指定更小的代码范围。',
     gateway_unavailable: '暂时无法读取任务，请重试。',
     invalid_context: '当前任务或节点无法用于此请求。',
     input_too_large: '相关证据过多，暂时无法完成检查。',

@@ -336,6 +336,8 @@ impl AgentService {
         let (ev, rows, candidate) =
             tokio::time::timeout_at(deadline.into(),
                                 read).await.map_err(|_| "timeout")??;
+        let cached = binding.as_ref().is_some_and(|b| rows.iter().any(|row|
+            row.workspace == b.tree.identity && row.analysis.fingerprint == ev.fingerprint));
         let analyses =
             rows.into_iter().map(|row|
                         {
@@ -349,6 +351,7 @@ impl AgentService {
                     state.bindings.get(&task).is_some_and(|v|
                             v.revision == b.revision));
         Ok(Inspection {
+                cached: cached && binding.is_some(),
                 fingerprint: ev.fingerprint,
                 trigger_seq: ev.trigger,
                 missing: ev.missing,
@@ -759,7 +762,7 @@ pub(super) mod tests {
                             if self.bad.load(Ordering::SeqCst) {
                                 json!("made-up")
                             } else { tool["referenceId"].clone() };
-                        Ok(json!({"finish_reason":"stop","message":{"role":"assistant","content":json!({"text":"分析完成","referenceIds":[initial["events"][0]["referenceId"],src]}).to_string()}}))
+                        Ok(json!({"finish_reason":"stop","message":{"role":"assistant","content":json!({"text":"分析完成","referenceIds":[initial["events"][0]["referenceId"],src,src]}).to_string()}}))
                     }
                 })
         }
@@ -953,12 +956,15 @@ pub(super) mod tests {
                 let bad =
                     f.agent.send(&f.db, f.ctx.clone(), "bad".into(),
                                 "bad ref".into()).await.unwrap();
-                assert_eq!(bad.error.as_deref(),Some("invalid_output"));
+                assert_eq!(bad.status, TurnStatus::Done);
+                assert_eq!(bad.references.len(), 1);
+                assert!(bad.answer.unwrap().contains("部分引用无法核实"));
                 f.model.bad.store(false, Ordering::SeqCst);
                 let ok =
                     f.agent.send(&f.db, f.ctx.clone(), "retry".into(),
                                 "try again".into()).await.unwrap();
                 assert_eq!(ok.status,TurnStatus::Done);
+                assert_eq!(ok.references.len(), 2);
                 f.push(4, "api.expose",
                     json!({"id":"api-b","kind":"fn","signature":"B()"}));
                 f.ctx.node_id = "api-b".into();
