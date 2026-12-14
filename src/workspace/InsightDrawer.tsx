@@ -454,7 +454,20 @@ export function InsightDrawer({ session, source, storeId, events = noEvents, age
       onPointerUp={() => { if (resizing.current) { resizing.current = false; saveWidth() } }}
       onPointerCancel={() => { resizing.current = false }} />
     <header className="insight-header">
-      <div><strong>节点解读</strong><div className="insight-heading"><span>{node?.title ?? '暂无节点'}</span>{node && <button onClick={() => onLocateNode(node.id)}>图中定位</button>}</div></div>
+      <div>
+        <strong>节点解读</strong>
+        <div className="insight-heading">
+          {node?.kind === 'api' ? (
+            <details key={node.id} className="insight-signature">
+              <summary title={node.title}>
+                <span>{node.title.replace(/^([^(]+)\((?!\))[\s\S]+$/, '$1(…)')}</span>
+              </summary>
+              <code tabIndex={0}>{node.title}</code>
+            </details>
+          ) : <span title={node?.title}>{node?.title ?? '暂无节点'}</span>}
+          {node && <button onClick={() => onLocateNode(node.id)}>图中定位</button>}
+        </div>
+      </div>
       <button ref={closeRef} className="insight-close" onClick={onClose} aria-label="关闭解读">×</button>
     </header>
     {node ? <>

@@ -23,10 +23,16 @@
 .insight-drawer :where(button) { background: var(--bg-inset); border: 1px solid var(--border-strong); border-radius: 5px; padding: 6px 10px; }
 .insight-header { flex: none; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 20px 0; }
 .insight-header strong { font-size: 1.12rem; }
-.insight-header > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.insight-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 4px; }
-.insight-heading > span { color: var(--info); font-size: 1.12rem; font-weight: 650; }
-.insight-heading button { font-size: .8rem; }
+.insight-header > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.insight-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 4px; }
+.insight-heading > span, .insight-signature summary { color: var(--info); font-size: 1.12rem; font-weight: 650; line-height: 1.6; }
+.insight-heading > span, .insight-signature summary span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.insight-heading button { flex: none; white-space: nowrap; font-size: .8rem; }
+.insight-signature { min-width: 0; }
+.insight-signature summary { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.insight-signature summary::after { content: ''; flex: none; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); margin-right: 3px; }
+.insight-signature[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.insight-signature code { display: block; margin-top: 6px; padding: 8px 10px; max-height: min(8em, 20vh); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-inset); border-radius: 5px; font-size: .9rem; line-height: 1.5; user-select: text; }
 .insight-drawer .insight-close { flex: none; background: transparent; border: 0; padding: 0 5px; font-size: 1.25rem; line-height: 1.2; }
 .insight-close:hover { color: var(--insight-accent); }
 .insight-tabs { display: flex; flex: none; gap: 6px; padding: 5px 20px 0; border-bottom: 1px solid var(--insight-line); }
