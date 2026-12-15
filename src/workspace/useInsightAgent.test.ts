@@ -2,10 +2,18 @@ import { expect, it, vi } from 'vitest'
 import type { TrailEvent } from '../domain/events'
 import { projectSession } from '../domain/project'
 import { scenarios } from '../demo/scenarios'
-import { workspaceCandidate, type AgentContext, type Analysis, type InsightAgentClient, type InterfaceInspection, type TaskKey, type Turn, type WorkspaceView } from './agentClient'
+import { agentErrorText, workspaceCandidate, type AgentContext, type Analysis, type InsightAgentClient, type InterfaceInspection, type TaskKey, type Turn, type WorkspaceView } from './agentClient'
 import type { Snapshot } from './gateway'
 import { createWorkspace } from './state'
 import { getInsightInput, InsightAgent } from './useInsightAgent'
+
+it('explains distinct model and tool failures', () => {
+  expect(agentErrorText('output_truncated')).toContain('截断')
+  expect(agentErrorText('invalid_tool_call')).toContain('参数')
+  expect(agentErrorText('tool_limit')).toContain('上限')
+  expect(agentErrorText('empty_answer')).toContain('未返回')
+  expect(agentErrorText('answer_too_long')).toContain('16000')
+})
 
 const task = (sessionId = 'A', storeId = 'db'): TaskKey => ({ sessionId, storeId })
 const configured = { configured: true, model: 'test', provider: 'fixture', endpoint_origin: 'https://example.invalid' }
@@ -122,7 +130,7 @@ it('retains a newly committed analysis if an overlapping inspection read the old
   expect(client.analyzeInterface).toHaveBeenCalledTimes(1)
 })
 
-it('keeps inspecting in background after closing the drawer, then hands off at committed task completion', async () => {
+it('continues the background queue after closing the drawer and committing task completion', async () => {
   const { agent, client } = fake()
   const pending = deferred<Analysis>()
   client.analyzeInterface.mockReturnValueOnce(pending.promise)
@@ -131,15 +139,49 @@ it('keeps inspecting in background after closing the drawer, then hands off at c
   await flush()
   agent.update(input({ scope: 'background', opened: null }))
   expect(client.cancelAgentRequest).not.toHaveBeenCalled()
-  agent.update(input({ scope: 'background', done: true }))
-  expect(client.cancelAgentRequest.mock.calls[0][0].prefixSeq).toBe(4)
-  pending.reject('cancelled')
+  agent.update(input({ scope: 'background', done: true, opened: null }))
+  expect(client.cancelAgentRequest).not.toHaveBeenCalled()
+  pending.resolve(saved('same'))
   await flush()
   expect(client.analyzeInterface).toHaveBeenCalledTimes(1)
   client.inspectInterface.mockResolvedValue(inspection({ fingerprint: 'terminal', missing: [] }))
-  agent.update(input({ scope: 'background', done: true, events: [...started.events, event('A', 5, 'task.done', {})] }))
+  agent.update(input({ scope: 'background', done: true, opened: null, events: [...started.events, event('A', 5, 'task.done', {})] }))
   await flush()
-  expect(client.inspectInterface.mock.lastCall?.[0]).toEqual({ ...task(), nodeId: 'one', prefixSeq: 5 })
+  expect(client.inspectInterface.mock.lastCall?.[0]).toEqual({ ...task(), nodeId: 'two', prefixSeq: 5 })
+})
+
+it('preempts for a selected incomplete API without a drawer and resumes the interrupted work', async () => {
+  const { agent, client } = fake()
+  const first = deferred<Analysis>()
+  client.analyzeInterface.mockReturnValueOnce(first.promise)
+  const options = { scope: 'background' as const, opened: null }
+  agent.update(input(options))
+  await flush()
+  agent.update(input({ ...options, selected: 'two' }))
+  await flush()
+  expect(client.cancelAgentRequest).toHaveBeenCalledTimes(1)
+  expect(client.analyzeInterface).toHaveBeenCalledTimes(1)
+  first.reject('cancelled')
+  await flush()
+  expect(client.analyzeInterface.mock.calls.map(([ctx]) => ctx.nodeId)).toEqual(['one', 'two', 'one'])
+  expect(agent.view(task()).interfaces.get('one')?.error).toBeUndefined()
+})
+
+it.each([inspection({ missing: [] }), inspection({ cached: true, analyses: [saved('same')] })])(
+  'keeps background work running when the opened card needs no model call', async complete => {
+    const { agent, client } = fake()
+    const first = deferred<Analysis>()
+    client.analyzeInterface.mockReturnValueOnce(first.promise)
+    agent.update(input({ scope: 'background' }))
+    await flush()
+    client.inspectInterface.mockResolvedValue(complete)
+    agent.update(input({ scope: 'background', opened: 'two' }))
+    await flush()
+    expect(client.inspectInterface.mock.lastCall?.[0].nodeId).toBe('two')
+    expect(client.cancelAgentRequest).not.toHaveBeenCalled()
+    first.resolve(saved('same'))
+    await flush()
+    expect(client.analyzeInterface).toHaveBeenCalledTimes(1)
 })
 
 it('prioritizes the opened API in background and cancels on task, scope and store transitions', async () => {
@@ -174,6 +216,24 @@ it('prioritizes the opened API in background and cancels on task, scope and stor
   expect(client.inspectInterface.mock.lastCall?.[0]).toEqual({ storeId: 'new', sessionId: 'A', nodeId: 'one', prefixSeq: 5 })
   second.reject('cancelled')
   third.reject('cancelled')
+})
+
+it.each(['interface', 'background'] as const)('retries an empty answer only on reopening the API in %s mode', async scope => {
+  const { agent, client } = fake()
+  client.analyzeInterface.mockRejectedValueOnce('empty_answer')
+  const calls = () => client.analyzeInterface.mock.calls.filter(([ctx]) => ctx.nodeId === 'one')
+  agent.update(input({ scope }))
+  await flush()
+  agent.update(input({ scope }))
+  await flush()
+  expect(calls()).toHaveLength(1)
+  agent.update(input({ scope, opened: null }))
+  await flush()
+  expect(calls()).toHaveLength(1)
+  agent.update(input({ scope }))
+  await flush()
+  expect(calls()).toHaveLength(2)
+  expect(agent.view(task()).interfaces.get('one')?.error).toBeUndefined()
 })
 
 it('does not spin on failures, retries explicitly, and lets Rust revalidate saved results after rebinding', async () => {

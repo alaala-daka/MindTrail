@@ -9,6 +9,7 @@ pub struct Worker { retries:HashMap<String,Retry>, last:Option<String>, unauthor
 pub enum Tick { Idle, Deferred, Committed, Rejected, Unauthorized, Error(&'static str) }
 pub enum Command {
     AdmitMcp { session:String, operation_id:String, kind:String, payload:serde_json::Value, reply:std::sync::mpsc::Sender<Result<i64,&'static str>> },
+    ReplaceMcp { session:String, retry_of:String, operation_id:String, kind:String, payload:serde_json::Value, reply:std::sync::mpsc::Sender<Result<i64,&'static str>> },
     AdmitBatch { batch_id:String, bytes:Vec<u8>, reply:std::sync::mpsc::Sender<Result<i64,&'static str>> },
     Get { id:i64, reply:std::sync::mpsc::Sender<Result<Option<Entry>,&'static str>> },
     Watch { id:i64, deadline:std::time::Instant, reply:std::sync::mpsc::Sender<Result<Option<Entry>,&'static str>> },
@@ -75,6 +76,7 @@ fn run_inner(queue:&mut Queue, root:&Path, commands:std::sync::mpsc::Receiver<Co
         let delay=if network.is_some() || !waiters.is_empty() {std::time::Duration::from_millis(25)} else {next_poll.saturating_duration_since(std::time::Instant::now())};
         match commands.recv_timeout(delay) {
             Ok(Command::AdmitMcp {session,operation_id,kind,payload,reply}) => {let _=reply.send(queue.admit_mcp(&session,&operation_id,&kind,&payload));next_poll=std::time::Instant::now();},
+            Ok(Command::ReplaceMcp {session,retry_of,operation_id,kind,payload,reply}) => {let _=reply.send(queue.replace_rejected_mcp(&session,&retry_of,&operation_id,&kind,&payload));worker.retries.remove(&session);next_poll=std::time::Instant::now();},
             Ok(Command::AdmitBatch {batch_id,bytes,reply}) => {let _=reply.send(queue.admit_batch(&batch_id,&bytes));next_poll=std::time::Instant::now();},
             Ok(Command::Get {id,reply}) => {let _=reply.send(queue.get_for_caller(id));},
             Ok(Command::Watch {id,deadline,reply}) => {
@@ -267,7 +269,7 @@ mod tests {
         let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let (a,b)=with_queue(&root,QueueMode::Mcp,"sample",|q| {
             publish(&root,port,&"a".repeat(64)); let payload=serde_json::json!({"title":"T","goal":"G","project":"P"});
-            let a=q.admit_mcp("a","a1","task.start",&payload)?; q.admit_mcp("a","a2","task.start",&payload)?; let b=q.admit_mcp("b","b1","task.start",&payload)?;
+            let a=q.admit_mcp("a","a1","task.start",&payload)?; q.admit_mcp("a","a2","capability.intent",&serde_json::json!({"id":"c","title":"C"}))?; let b=q.admit_mcp("b","b1","task.start",&payload)?;
             let mut worker=Worker::default(); let client=GatewayClient::new(std::time::Duration::from_secs(3));
             rt.block_on(async {assert_eq!(worker.tick(q,&root,&client,0,0).await,Tick::Deferred); assert_eq!(worker.tick(q,&root,&client,0,0).await,Tick::Committed); assert_eq!(worker.tick(q,&root,&client,250,0).await,Tick::Rejected);}); Ok((a,b))
         }).unwrap();

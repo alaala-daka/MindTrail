@@ -77,7 +77,11 @@ impl Api {
             }
             message
         }).collect();
-        let mut request = json!({"model":model,"stream":false,"messages":messages,"tools":tools,"tool_choice":"auto"});
+        let mut request = json!({"model":model,"stream":false,"messages":messages});
+        if tools.as_array().is_some_and(|items| !items.is_empty()) {
+            request["tools"] = tools.clone();
+            request["tool_choice"] = json!("auto");
+        }
         if matches!(self, Self::DeepSeek | Self::Gpt) {
             request["response_format"] = json!({"type":"json_object"});
         }
@@ -85,6 +89,12 @@ impl Api {
             request["max_tokens"] = json!(16384);
         }
         Ok(request)
+    }
+
+    fn text_request(self, model: &str, messages: &[Value]) -> Result<Value, SemanticError> {
+        let mut body = self.tool_request(model, messages, &json!([]))?;
+        if let Some(fields) = body.as_object_mut() { fields.remove("response_format"); }
+        Ok(body)
     }
 
     fn choice(self, response: Value) -> Result<Value, SemanticError> {
@@ -157,6 +167,12 @@ impl OpenAiCompatible {
     }
 }
 impl SemanticProvider for OpenAiCompatible {
+    fn text_round<'a>(&'a self, messages: &'a [Value])
+        -> Pin<Box<dyn Future<Output=Result<Value,SemanticError>>+Send+'a>> {
+        Box::pin(async move {
+            self.completion(self.api.text_request(&self.model, messages)?).await
+        })
+    }
     fn tool_timeout(&self) -> Duration {
         Duration::from_secs(if self.api == Api::Compatible { 60 } else { 180 })
     }
@@ -293,6 +309,21 @@ mod tests {
             }}]}))
         }
 
+    }
+
+    #[test]
+    fn final_round_omits_tools_and_reports_truncation() {
+        let messages = [json!({"role":"system","content":"final"}), json!({"role":"user","content":"question"})];
+        for api in [Api::DeepSeek, Api::Kimi, Api::Glm, Api::Gpt, Api::Claude, Api::Compatible] {
+            let body = api.tool_request("fixture", &messages, &json!([])).unwrap();
+            let plain = api.text_request("fixture", &messages).unwrap();
+            for key in ["tools", "tool_choice", "response_format"] {
+                assert!(plain.get(key).is_none());
+            }
+            assert!(body.get("tools").is_none() && body.get("tool_choice").is_none());
+        }
+        let choice = Api::Claude.choice(json!({"role":"assistant","stop_reason":"max_tokens","content":[]})).unwrap();
+        assert_eq!(choice["finish_reason"], "length");
     }
 
     #[test]

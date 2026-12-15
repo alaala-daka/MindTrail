@@ -34,7 +34,11 @@ impl ServerHandler for Handler {
         let args=Value::Object(request.arguments.unwrap_or_default());
         let operation=match tools::normalize_tool(&request.name,&args) {Ok(v)=>v,Err("unknown_tool")=>return Err(ErrorData::new(ErrorCode::METHOD_NOT_FOUND,"Unknown tool",None)),Err(e)=>return Ok(failure(e).into())};
         let deadline=Instant::now()+Duration::from_secs(2);let (reply,admitted)=mpsc::channel();
-        if let Err(e)=send(&self.commands,Command::AdmitMcp{session:operation.session.clone(),operation_id:operation.operation_id.clone(),kind:operation.kind.into(),payload:operation.payload,reply}) {return Ok(failure(e).into())}
+        let command=match operation.retry_of.clone() {
+            Some(retry_of)=>Command::ReplaceMcp{session:operation.session.clone(),retry_of,operation_id:operation.operation_id.clone(),kind:operation.kind.into(),payload:operation.payload.clone(),reply},
+            None=>Command::AdmitMcp{session:operation.session.clone(),operation_id:operation.operation_id.clone(),kind:operation.kind.into(),payload:operation.payload.clone(),reply},
+        };
+        if let Err(e)=send(&self.commands,command) {return Ok(failure(e).into())}
         let id=match answer(admitted,deadline,&context).await {Ok(Ok(id))=>id,Ok(Err(e))|Err(e)=>return Ok(failure(e).into())};
         if context.ct.is_cancelled() {return Err(ErrorData::invalid_params("Cancelled",None))}
         let watch_deadline=deadline-Duration::from_millis(50);

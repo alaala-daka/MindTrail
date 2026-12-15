@@ -30,6 +30,42 @@ function indentOf(line: string): number {
   return match ? match[1].replace(/\t/g, '    ').length : 0
 }
 
+// Older answers can contain the model's entire envelope, including unescaped
+// quotes in code examples. Recover display text only, never reference metadata.
+function answerBody(text: string): string {
+  const raw = text.trim().replace(/^```(?:json|markdown|md)?\s*\n([\s\S]*?)\n```$/i, (all, body: string) =>
+    /^\s*\{\s*"text"\s*:/.test(body) || /^```(?:markdown|md)\s/i.test(all) ? body.trim() : all)
+  if (!raw.startsWith('{')) return raw
+  try {
+    const value = JSON.parse(raw)
+    if (typeof value.text === 'string' && Object.keys(value).every(key => key === 'text' || key === 'referenceIds')) {
+      return value.text
+    }
+  } catch {
+    const match = raw.match(/^\{\s*"text"\s*:\s*"([\s\S]*)"\s*(?:,\s*"referenceIds"\s*:\s*\[[^\]]*\]\s*)?\}$/)
+    if (match) return match[1].replace(/\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/g, escape => JSON.parse('"' + escape + '"'))
+  }
+  return raw
+}
+
+function cells(line: string): string[] {
+  const parts = ['']
+  for (const token of line.trim().match(/`[^`]*`|\\\||./g) ?? []) {
+    if (token === '|') parts.push('')
+    else parts[parts.length - 1] += token === '\\|' ? '|' : token
+  }
+  if (!parts[0]) parts.shift()
+  if (!parts[parts.length - 1]) parts.pop()
+  return parts.map(part => part.trim())
+}
+
+function isTable(lines: readonly string[], index: number): boolean {
+  const divider = lines[index + 1]
+  if (!divider?.includes('|') || !lines[index].includes('|')) return false
+  const columns = cells(divider)
+  return columns.length > 1 && columns.every(col => /^:?-+:?$/.test(col)) && cells(lines[index]).length === columns.length
+}
+
 function parseItems(source: readonly string[], start: number, base: number): { items: Item[]; next: number } {
   const items: Item[] = []
   let index = start
@@ -54,7 +90,7 @@ function parseItems(source: readonly string[], start: number, base: number): { i
       if (next && ITEM.test(next) && indentOf(next) >= base) { index++; continue }
       break
     }
-    if (!items.length || FENCE.test(line) || HEADING.test(line) || RULE.test(line)) break
+    if (!items.length || FENCE.test(line) || HEADING.test(line) || RULE.test(line) || isTable(source, index)) break
     let open = items[items.length - 1]
     while (open.children.length) open = open.children[open.children.length - 1]
     open.text.push(line.trim())
@@ -74,7 +110,11 @@ function renderItems(items: Item[], key: string): ReactNode {
 }
 
 export function AgentAnswer({ text }: { text: string }) {
-  const source = text.replace(/\r\n?/g, '\n').split('\n')
+  const body = answerBody(text)
+  // Some providers double-encode line breaks in otherwise valid Markdown.
+  const markdown = !body.includes('\n') && /\\n(?:#{1,6} |\||[-*] |\d+\. |\\n)/.test(body)
+    ? body.replace(/(?:\\r)?\\n/g, '\n') : body
+  const source = markdown.replace(/\r\n?/g, '\n').split('\n')
   const nodes: ReactNode[] = []
   let index = 0
   while (index < source.length) {
@@ -101,6 +141,26 @@ export function AgentAnswer({ text }: { text: string }) {
       index++
       continue
     }
+    if (isTable(source, index)) {
+      const headers = cells(line)
+      const rows: string[][] = []
+      index += 2
+      while (source[index]?.includes('|')) {
+        const row = cells(source[index])
+        if (row.length !== headers.length) break
+        rows.push(row)
+        index++
+      }
+      nodes.push(<div className="answer-table" key={nodes.length}>
+        <table>
+          <thead><tr>{headers.map((label, i) => <th scope="col" key={i}>{inline(label)}</th>)}</tr></thead>
+          <tbody>{rows.map((row, r) => <tr key={r}>
+            {row.map((value, i) => <td key={i} data-label={headers[i]}>{withBreaks(value.split(/<br\s*\/?>/i))}</td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>)
+      continue
+    }
     if (ITEM.test(line)) {
       const parsed = parseItems(source, index, indentOf(line))
       nodes.push(renderItems(parsed.items, String(nodes.length)))
@@ -108,7 +168,7 @@ export function AgentAnswer({ text }: { text: string }) {
       continue
     }
     const paragraph: string[] = []
-    while (index < source.length && source[index].trim() && !FENCE.test(source[index]) && !RULE.test(source[index]) && !HEADING.test(source[index]) && !ITEM.test(source[index])) paragraph.push(source[index++])
+    while (index < source.length && source[index].trim() && !FENCE.test(source[index]) && !RULE.test(source[index]) && !HEADING.test(source[index]) && !ITEM.test(source[index]) && !isTable(source, index)) paragraph.push(source[index++])
     nodes.push(<p key={nodes.length}>{withBreaks(paragraph)}</p>)
   }
   return <div className="agent-answer">{nodes}</div>

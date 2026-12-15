@@ -92,6 +92,7 @@ pub struct StoredAnalysis {
 #[derive(Debug, Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Inspection {
+    pub cached: bool,
     pub fingerprint: String,
     pub trigger_seq: u64,
     pub missing: Vec<Missing>,

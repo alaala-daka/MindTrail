@@ -50,6 +50,9 @@ pub(super) fn request(
 
 pub(super) fn choice(response: Value) -> Result<Value, SemanticError> {
     if response["role"] != "assistant" { return Err(SemanticError::InvalidOutput); }
+    if response["stop_reason"] == "max_tokens" {
+        return Ok(json!({"finish_reason":"length","message":{"role":"assistant"}}));
+    }
     let blocks = response["content"].as_array().ok_or(SemanticError::InvalidOutput)?;
     let mut tools = Vec::new();
     let mut text = Vec::new();
