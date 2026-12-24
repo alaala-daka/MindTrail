@@ -93,7 +93,7 @@ export function Workbench({ state, dispatch, snapshot, selectReal, onHome, insig
     <main className="app">
       <header className="topbar" data-tauri-drag-region="deep">
         <div className="topbar-title">
-          <strong className="brand">◈ MindTrail</strong>{onHome && <button onClick={onHome}>连接与任务</button>}<span className="divider" />
+          <strong className="brand"><img src="/mindtrail.svg" alt="" width={18} height={18} />MindTrail</strong>{onHome && <button onClick={onHome}>连接与任务</button>}<span className="divider" />
           <strong>{state.scenario.title}</strong><span className="badge">{real ? '真实任务' : '内置样例'}</span>
         </div>
         <div className="segmented" aria-label="视图切换">

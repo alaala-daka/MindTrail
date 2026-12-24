@@ -1,3 +1,4 @@
+import { AgentComposer } from './AgentComposer'
 import { useState, type FormEvent } from 'react'
 import type { TrailEvent } from '../domain/events'
 import type { SessionProjection } from '../domain/project'
@@ -100,24 +101,17 @@ export function AgentReferences({ references, owner, ...props }: ReferenceProps 
 
 export function AgentConversation({ agent, session, drawerNode, events, onRevealEvent }: ReferenceProps & { session: SessionProjection; drawerNode: string }) {
   const { controller, task, input } = agent
-  const [message, setMessage] = useState('')
   const view = controller.view(task)
-  const nodeId = controller.sendNode(input)
   const nodeTitle = (id: string) => session.nodes.get(id)?.title ?? id
   const running = view.turns.find(turn => turn.status === 'running')
   const confirmed = view.workspace?.confirmed
   const canSend = Boolean(input?.ready && controller.provider?.configured && confirmed && !view.confirming && !running)
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (canSend && nodeId && controller.sendMessage(task, message, nodeId)) setMessage('')
-  }
   return <>
     {confirmed ? <details className="agent-task">
       <summary><strong>{session.nodes.get('root')?.title ?? '当前任务'}</strong><span>工作区已确认</span></summary>
       <WorkspaceConsent agent={agent} session={session} />
     </details> : <WorkspaceConsent agent={agent} session={session} />}
     <div className="agent-turns" aria-label="任务对话">
-      {view.turns.length === 0 && <p>可以就当前任务提问，或切换图中的接口后继续追问。</p>}
       {view.turnsError && <p className="agent-error" role="status">{agentErrorText(view.turnsError)} <button type="button" onClick={() => { void controller.loadTurns(task) }}>刷新对话</button></p>}
       {view.turns.map(turn => <article className="agent-turn" key={turn.requestId}>
         <div className="agent-user-message">
@@ -136,17 +130,6 @@ export function AgentConversation({ agent, session, drawerNode, events, onReveal
         </div>
       </article>)}
     </div>
-    <form className="agent-message-form" onSubmit={submit}>
-      {nodeId && nodeId !== drawerNode && <p>本轮发送到 <strong>{nodeTitle(nodeId)}</strong></p>}
-      {!nodeId && <p>选择任务地图中的已上报节点后即可提问。</p>}
-      {input && !input.ready && <p role="status">正在补读事件，完成后即可提问。</p>}
-      <textarea aria-label="向任务 Agent 提问" value={message} onChange={event => setMessage(event.target.value)} rows={2} placeholder="向 Agent 提问" />
-      <div className="agent-composer-actions">
-        <span>只读</span>
-        {running ? <button type="button" onClick={() => { void controller.cancelTurn(running) }}>停止</button> :
-          <button className="insight-primary" disabled={!canSend || !nodeId || !message.trim() || Array.from(message.trim()).length > 2000}>发送</button>}
-      </div>
-      {Array.from(message.trim()).length > 2000 && <p role="status" className="agent-error">问题最多 2,000 个字符。</p>}
-    </form>
+    <AgentComposer key={JSON.stringify([task.storeId, task.sessionId])} agent={agent} session={session} drawerNode={drawerNode} />
   </>
 }

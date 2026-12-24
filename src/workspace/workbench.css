@@ -118,7 +118,7 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .window-controls button{width:44px;display:grid;place-items:center;padding:0;background:transparent;border:0;color:var(--text-2)}
 .window-controls button:hover{background:var(--bg-hover);color:var(--text)}
 .window-controls .window-close:hover{background:var(--err);color:var(--accent-on)}
-.brand{color:var(--accent);font-size:15px;white-space:nowrap}
+.brand{display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:15px;white-space:nowrap}
 .divider{height:20px;border-left:1px solid var(--border-strong)}
 .badge{font-size:11px;color:var(--accent);background:var(--accent-soft);padding:4px 7px;border-radius:4px;white-space:nowrap}
 .toolbar{margin-left:auto;display:flex;align-items:center;gap:8px;white-space:nowrap}

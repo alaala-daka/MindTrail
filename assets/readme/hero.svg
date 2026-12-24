@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 218" width="1200" height="218" role="img" aria-labelledby="title">
+  <title id="title">MindTrail</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".25">
+      <stop stop-color="#173c32"/><stop offset=".55" stop-color="#102b26"/><stop offset="1" stop-color="#193e32"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r="1" fill="#c8f9d7" opacity=".13"/>
+    </pattern>
+    <g id="trail" fill="none" stroke="#85cfa7" stroke-width="2">
+      <path d="M-10 109H310" stroke-opacity=".65"/>
+      <path d="M-10 35H86C145 35 136 109 196 109M-10 183H54C113 183 104 109 164 109M196 109C256 109 247 35 306 35H348" stroke-opacity=".32"/>
+      <g fill="#18392f"><circle cx="54" cy="183" r="6"/><circle cx="86" cy="35" r="6"/><circle cx="348" cy="35" r="5"/></g>
+      <circle cx="196" cy="109" r="17" stroke="none" fill="#91e4b3" opacity=".13"/>
+      <circle cx="196" cy="109" r="7" fill="#adf3c8"/>
+      <circle cx="310" cy="109" r="4" fill="#85cfa7"/>
+    </g>
+  </defs>
+  <rect width="1200" height="218" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="218" rx="22" fill="url(#dots)"/>
+  <use href="#trail"/><use href="#trail" transform="translate(1200 218) rotate(180)"/>
+  <g transform="translate(365 56) scale(.205)" fill="#a6eac1">
+    <path d="M25 411 144 151Q164 109 199 120Q217 125 230 147L302 264Q310 278 318 264L394 141C421 99 487 114 487 166V379A46 46 0 0 1 395 379V289L353 358Q311 423 267 359L199 253Q187 235 179 255L112 447C91 501 4 470 25 411Z"/>
+    <circle cx="441" cy="60" r="46"/>
+  </g>
+  <text x="486" y="141" font-family="Segoe UI,Arial,sans-serif" font-size="86" font-weight="700" letter-spacing="-3" fill="#f5fcf7" textLength="349" lengthAdjust="spacingAndGlyphs">MindTrail</text>
+</svg>

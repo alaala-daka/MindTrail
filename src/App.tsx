@@ -11,7 +11,6 @@ import { HomeTasks } from './workspace/HomeTasks'
 import { WindowControls } from './workspace/WindowControls'
 import { insightAgentClient, type InsightAgentClient } from './workspace/agentClient'
 import { inspectionScopePreference, useInsightAgent, type InspectionScope } from './workspace/useInsightAgent'
-import logo from '../src-tauri/icons/128x128.png'
 export default function App({ client = desktopClient, agentClient = insightAgentClient, desktopOverride }: { client?: GatewayClient; agentClient?: InsightAgentClient; desktopOverride?: boolean } = {}) {
   const desktop = desktopOverride ?? isTauri()
   const [welcome, setWelcome] = useState(desktop)
@@ -43,7 +42,7 @@ export default function App({ client = desktopClient, agentClient = insightAgent
   }, [playing, runId, appliedCount])
   if (welcome) return <main className="app connection-home">
     <aside className="b-side">
-      <div className="b-brand" data-tauri-drag-region="deep"><img src={logo} alt="" /><h1>MindTrail</h1></div>
+      <div className="b-brand" data-tauri-drag-region="deep"><img src="/mindtrail.svg" alt="" /><h1>MindTrail</h1></div>
       <HomeStatus />
       <div className="b-box b-demo">
         <span className="eyebrow">演示</span>
