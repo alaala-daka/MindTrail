@@ -13,12 +13,11 @@
   <a href="https://github.com/alaala-daka/MindTrail/issues">反馈问题</a>
 </p>
 
+https://github.com/user-attachments/assets/b3f926dd-3b38-422c-b937-77271d68144d
+
 <p align="center">
-  <a href="assets/readme/MindTrail-Wide-Natural.mp4">
-    <img src="assets/readme/mindtrail-demo.png" width="100%" alt="点击观看 MindTrail 横屏演示。任务地图展示了文章草稿、保存接口与实现文件之间的关系。">
-  </a>
-  <br>
-  <a href="assets/readme/MindTrail-Wide-Natural.mp4"><strong>观看演示 · 00:47</strong></a> &nbsp; 给个人站加上草稿功能，追踪一次保存请求
+  给个人站加上草稿功能，追踪一次保存请求 &nbsp;·&nbsp;
+  <a href="https://github.com/alaala-daka/MindTrail/raw/refs/heads/master/assets/readme/MindTrail-Wide-Natural.mp4">下载原画视频（1440p · 47 秒）</a>
 </p>
 
 ## MindTrail 想解决的问题
