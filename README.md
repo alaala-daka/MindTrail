@@ -1,15 +1,33 @@
-<p align="center">
-  <img src="public/mindtrail.svg" width="84" height="84" alt="">
-</p>
-<h1 align="center">MindTrail</h1>
-<p align="center"><strong>跟着 Agent 的开发进度，看懂每一次代码改动。</strong></p>
-<p align="center">0.1.0 Alpha · Windows 桌面端 · 浏览器演示</p>
+<h1 align="center">
+  <img src="assets/readme/hero.svg" width="100%" alt="MindTrail">
+</h1>
 
-MindTrail 是面向 Coding Agent 的本地任务观测工具。它通过 MCP 接收 Agent 上报的事件，把任务、功能、接口和文件组织成一张可交互的任务地图。你可以在开发过程中跟进进度，也可以在任务结束后回查实现依据。
+<p align="center"><strong>让理解跟上 AI 的开发速度。</strong></p>
+<p align="center">在一张任务地图上跟进 Coding Agent 的进度，从功能追到接口，从接口找到源码。</p>
+
+<p align="center">
+  <a href="https://github.com/alaala-daka/MindTrail/releases">Windows 发行版</a> &nbsp;·&nbsp;
+  <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
+  <a href="#第一个任务">示例提示词</a> &nbsp;·&nbsp;
+  <a href="sdk/README.md">接入文档</a> &nbsp;·&nbsp;
+  <a href="https://github.com/alaala-daka/MindTrail/issues">反馈问题</a>
+</p>
+
+<p align="center">
+  <a href="assets/readme/MindTrail-Wide-Natural.mp4">
+    <img src="assets/readme/mindtrail-demo.png" width="100%" alt="点击观看 MindTrail 横屏演示。任务地图展示了文章草稿、保存接口与实现文件之间的关系。">
+  </a>
+  <br>
+  <a href="assets/readme/MindTrail-Wide-Natural.mp4"><strong>观看演示 · 00:47</strong></a> &nbsp; 给个人站加上草稿功能，追踪一次保存请求
+</p>
 
 ## MindTrail 想解决的问题
 
-让 Agent 给个人站加上文章搜索，几分钟后你可能已经能搜到文章，却说不清搜索入口在哪里、哪些文件参与了查询、草稿为什么也出现在结果里。MindTrail 把这些问题放回具体的开发任务中。
+让 Agent 给个人站加上文章搜索，几分钟后你就能搜到文章。可当一篇未发布的草稿出现在结果里，你该从哪个文件查起？
+
+聊天记录里也许有答案，但每次追问都要重新拼起上下文。随着代码越写越多，你越来越难说清一次改动会影响哪些功能。这就是 **理解债**。
+
+MindTrail 通过 MCP 接收 Agent 上报的开发事件，把进度、调用关系和实现位置放在同一张可交互的地图上。开发时可以跟着看，遇到问题也能回到当时的任务，沿着具体的接口和文件往下查。
 
 | 你想知道什么 | 在 MindTrail 中怎么查 |
 | --- | --- |
@@ -17,47 +35,35 @@ MindTrail 是面向 Coding Agent 的本地任务观测工具。它通过 MCP 接
 | 搜索请求经过了哪些模块？ | 切换到调用视图，沿 Agent 上报的调用和导入关系追踪上下游。 |
 | 过滤草稿的逻辑写在哪里？ | 选中接口，在「节点解读」中查看事件和实现位置。存在可用的源码引用时，点击路径和行号核对实现。 |
 
-**地图的范围取决于 Agent 的上报。** 未上报的调用不会自动出现在图中。任务完成表示 Agent 已提交完成事件，测试结果仍需单独核对。
+> [!NOTE]
+> 地图只展示 Agent 上报的关系。任务标为完成，表示 Agent 已提交完成事件。测试是否通过，请核对实际测试结果。
 
-## 如何使用当前版本
+## 快速开始
 
-想先看任务地图，可以直接运行浏览器演示。要接收自己项目的事件，请使用 Windows 桌面端。查看任务地图和事件无需配置模型。
+**想先看效果？** 在浏览器里回放内置样例。**想跟进自己的项目？** 用 Windows 桌面端连接 Agent。两种方式查看地图和事件都无需配置模型。
 
-### 在浏览器中体验内置演示
+### 浏览器演示
 
-安装 Node.js 和 npm，在仓库根目录执行以下命令。Node.js 可使用 20.19 及以上的 20.x 版本，或 22.12 及以上版本。
+安装 Node.js 和 npm（Node.js 20.19+ 的 20.x 版本，或 22.12 及以上版本），在仓库根目录运行：
 
-```powershell
+```sh
 npm ci
 npm run dev
 ```
 
-打开 `http://localhost:1420`，从左侧选择一个内置样例。点击“继续播放”或“从头演示”观察节点随事件出现，切换“层级视图”和“调用视图”，也可以选中节点并展开“节点解读”。浏览器模式使用内置样例，无需启动桌面网关或配置 AI 服务。
+打开 [localhost:1420](http://localhost:1420)，选择左侧的内置样例，点击「从头演示」。试着在「层级视图」里找到一个接口，切换到「调用视图」看谁调用了它，再打开「节点解读」查看对应事件。
 
-### 在 Windows 桌面端连接 Coding Agent
+### Windows 桌面端
 
-桌面安装候选面向 Windows 11 x64，需要预先安装 Microsoft Edge WebView2 Runtime。如果已取得 MindTrail 的 `MindTrail-setup.exe` 候选包，请在可回退的测试环境试用。已有发布记录将该候选包标为未签名，安装、升级和卸载仍待完整验收。
+从 [GitHub Releases](https://github.com/alaala-daka/MindTrail/releases) 查看 Windows 11 x64 的 Alpha 版本及安装说明。桌面端需要 Microsoft Edge WebView2 Runtime。当前候选安装包未签名，建议在可回退的环境中试用。
 
-1. 启动 MindTrail，在首页的“连接 Agent”选择客户端，然后点击“连接并打开”。MindTrail 将 `mindtrail` MCP 条目写入当前 Windows 用户的客户端配置，并尝试通过开始菜单或 CLI 打开客户端。界面会显示实际写入的路径。若已有同名但内容不同的条目，请在客户端核对该条目，或使用“复制配置”手动处理。
-2. 打开目标项目，在客户端的 MCP 页面或 `/mcp` 中确认 `mindtrail` 工具可用。若旧会话未加载配置，可新建会话或重开客户端。Qoder CLI 可以用 `/mcp reload`。同一客户端的多个进程共享一个上报队列，切换会话时请先关闭占用该队列的旧进程。
-3. 保持 MindTrail 运行，并明确要求 Agent 使用 MindTrail 工具上报。用 `trace_task_start` 开始任务，用 `trace_workspace` 上报项目根目录，然后按任务进展上报能力、接口、文件和调用关系，用 `trace_task_done` 结束。
-4. 在 MindTrail 的“真实任务”中确认任务出现。`queued` 表示事件已进入本地队列，`committed` 表示网关已确认写入。“本机自检”检查连接程序和本地网关，任务出现在列表中才表示实际完成了上报。
+1. **连接客户端。** 在「连接 Agent」中选择 Codex、Claude Code、Qoder 或 WorkBuddy，点击「连接并打开」。MindTrail 会写入当前用户的 MCP 配置并尝试启动客户端。
+2. **确认工具可用。** 在目标项目中打开客户端的 MCP 页面或执行 `/mcp`，确认当前会话能调用 `mindtrail` 的工具。
+3. **发送任务。** 保持桌面端运行，把下面的提示词发给 Agent。打开「真实任务」，确认新任务出现。
 
-| 客户端 | 默认用户级配置 |
-| --- | --- |
-| Codex 桌面端、CLI、IDE 扩展 | `%USERPROFILE%\.codex\config.toml` |
-| Claude Code CLI | `%USERPROFILE%\.claude.json` |
-| Qoder IDE | `%APPDATA%\Qoder\SharedClientCache\mcp.json` |
-| Qoder CLI | `%USERPROFILE%\.qoder\settings.json` |
-| Qoder CN IDE / CLI | `%USERPROFILE%\.qoder-cn\mcp.json` / `%USERPROFILE%\.qoder-cn\settings.json` |
-| WorkBuddy 桌面端 | `%USERPROFILE%\.workbuddy\mcp.json` |
-| WorkBuddy Code IDE / CLI | `%USERPROFILE%\.codebuddy\mcp.json` / `%USERPROFILE%\.codebuddy\.mcp.json` |
+## 第一个任务
 
-其他接入方式、工具参数及重试约定见 [生产者接入说明](sdk/README.md)。
-
-### 让 Agent 上报第一个任务
-
-以个人站的文章搜索为例，在已连接的 Agent 会话中发送下面的任务。可将第一行替换成自己的开发需求。
+把第一行换成自己的开发需求，保留后面的上报要求。
 
 ```text
 为个人站增加文章搜索，按标题和摘要匹配，只返回已发布的文章，并测试草稿不会出现在结果中。
@@ -69,17 +75,56 @@ npm run dev
 4. 每项功能完成后调用 trace_done。最后用 trace_task_done 总结改动、测试结果和未验证项。
 ```
 
-如果任务列表为空，先检查当前会话能否调用 `trace_task_start`，再检查事件是否已从 `queued` 变为 `committed`。如果已有节点却没有连线，检查 Agent 是否使用已有节点的 ID 调用了 `trace_call`。
+### 追问一次具体的改动
 
-### 结合源码追问（可选）
+选中搜索接口，在「节点解读」里提问：
 
-1. 在桌面工作台左下角打开「设置」中的「模型」，填写 API 地址、模型名称和密钥。Windows 凭据管理器保存配置。也可在启动前设置 `MINDTRAIL_AI_BASE_URL`、`MINDTRAIL_AI_MODEL` 和 `MINDTRAIL_AI_API_KEY`，已保存的配置优先。
-2. 打开真实任务的「节点解读」，核对 Agent 上报的工作区目录，或手动输入项目绝对路径。确认目录并授权源码后再提问。
-3. 选中搜索接口，询问「草稿在哪一步被过滤？请指出对应文件和判断条件」。展开回答中的证据引用，核对事件或源码行。若提示源码已更新，以当前文件为准。
+> 草稿在哪一步被过滤？请指出对应文件和判断条件。
 
-**数据边界**　任务事件保存在本机。使用模型问答时，相关事件、提问和授权范围内的源码片段可能发送至配置的模型服务。授权前请核对项目目录和服务地址。
+首次提问前，在「设置 → 模型」填写 API 地址、模型名称和密钥。核对工作区绝对路径，确认授权范围后再提问。点击回答中的引用，回到事件或源码行核对判断条件。若文件已更新，以当前源码为准。
 
-### 迁移 Windows 上的旧版数据
+> [!IMPORTANT]
+> 任务事件保存在本机。使用模型问答时，相关事件、提问和授权范围内的源码片段可能发送至配置的模型服务。授权前请核对项目目录和服务地址。
+
+## 接入与排查
+
+<details>
+<summary><strong>各客户端的 MCP 配置写在哪里？</strong></summary>
+
+| 客户端 | 默认用户级配置 |
+| --- | --- |
+| Codex 桌面端、CLI、IDE 扩展 | `%USERPROFILE%\.codex\config.toml` |
+| Claude Code CLI | `%USERPROFILE%\.claude.json` |
+| Qoder IDE | `%APPDATA%\Qoder\SharedClientCache\mcp.json` |
+| Qoder CLI | `%USERPROFILE%\.qoder\settings.json` |
+| Qoder CN IDE / CLI | `%USERPROFILE%\.qoder-cn\mcp.json` / `%USERPROFILE%\.qoder-cn\settings.json` |
+| WorkBuddy 桌面端 | `%USERPROFILE%\.workbuddy\mcp.json` |
+| WorkBuddy Code IDE / CLI | `%USERPROFILE%\.codebuddy\mcp.json` / `%USERPROFILE%\.codebuddy\.mcp.json` |
+
+连接页面会显示实际写入的路径。如果已有同名但内容不同的条目，请先在客户端核对，也可以用「复制配置」手动处理。
+
+</details>
+
+<details>
+<summary><strong>已连接，为什么看不到任务或连线？</strong></summary>
+
+| 现象 | 检查方法 |
+| --- | --- |
+| 找不到工具 | 新建会话或重启客户端。Qoder CLI 也可以运行 `/mcp reload`。同一客户端的多个进程共享上报队列，切换会话时先关闭占用队列的旧进程。 |
+| 「本机自检」通过，但任务列表为空 | 自检只检查连接程序和网关。确认 Agent 实际调用了 `trace_task_start`。`queued` 表示事件进入本地队列，`committed` 表示网关已确认写入。 |
+| 有节点，缺少连线 | 确认 Agent 用已有节点的 ID 调用了 `trace_call`，并上报了对应的调用或导入关系。 |
+
+</details>
+
+<details>
+<summary><strong>如何通过环境变量配置模型？</strong></summary>
+
+启动前设置 `MINDTRAIL_AI_BASE_URL`、`MINDTRAIL_AI_MODEL` 和 `MINDTRAIL_AI_API_KEY`。桌面端通过 Windows 凭据管理器保存的配置优先于环境变量。
+
+</details>
+
+<details>
+<summary><strong>如何迁移 Windows 上的旧版数据？</strong></summary>
 
 如果 MindTrail 提示“发现旧版 MindTrail 数据”，请运行 `mindtrail-producer.exe migrate-state`。该命令将 `%USERPROFILE%\.path-tracker` 中的任务数据库和待提交事件队列迁移到 `%LOCALAPPDATA%\MindTrailData\state`，并将原始数据目录保留在 `%LOCALAPPDATA%\MindTrailData\legacy-backup`。迁移完成前，本地网关会暂停启动。
 
@@ -101,18 +146,23 @@ if ($LASTEXITCODE -eq 0) {
 }
 ```
 
-## 技术架构
+</details>
 
-| 组件 | 技术与职责 |
+## 开发与架构
+
+MindTrail 由本地事件接入程序、桌面网关和工作台组成。一次上报从 Agent 的工具调用开始，经过本地队列写入 SQLite，工作台按事件序号更新任务地图。
+
+| 组件 | 职责 |
 | --- | --- |
-| 桌面工作台 | Tauri 2 提供桌面容器和原生调用接口。React、TypeScript 和 Vite 构建界面，React Flow 和 Dagre 分别负责图形渲染和布局。前端按事件序号将已提交的事件转换为任务状态、节点与连线。 |
-| 事件接入 | 独立的 Rust 进程 `mindtrail-producer` 通过 MCP stdio 接收工具调用，也提供供 TypeScript 和 Python SDK 使用的命令行接口。生产者将待提交事件写入本地队列，再通过本机 HTTP 网关提交。 |
-| 本机网关与存储 | 桌面端启动基于 Rust、Axum 和 Tokio 的网关。网关监听 `127.0.0.1`，使用 Bearer token 校验 HTTP 请求，按 v1 事件协议校验写入并在 SQLite 中保存任务和事件。桌面界面通过 Tauri 命令读取，提交后接收通知，并按事件序号补读。 |
-| 节点解读 | Rust 后端结合任务事件、当前节点和已授权工作区检索相关源码，为模型问答提供上下文。工作台支持回查事件和源码引用。 |
+| **事件接入** | Rust 进程 `mindtrail-producer` 通过 MCP stdio 接收工具调用，也为 TypeScript 和 Python SDK 提供命令行接口。 |
+| **网关与存储** | Axum 和 Tokio 驱动的网关监听 `127.0.0.1`，校验 Bearer token 和事件格式，将任务与事件写入 SQLite。 |
+| **桌面工作台** | Tauri 2 提供桌面容器与原生接口。React 和 TypeScript 处理状态更新，React Flow 和 Dagre 负责图形渲染与布局。 |
+| **节点解读** | Rust 后端结合当前节点、任务事件和授权工作区检索源码，为模型问答提供可回查的上下文。 |
 
-事件格式、写入顺序和重复提交规则见 [v1 事件协议](protocol/v1.md)。
+[生产者接入说明](sdk/README.md) · [事件协议 v1](protocol/v1.md) · [本机网关](protocol/local-gateway.md)
 
-### 本地开发与验证
+<details>
+<summary><strong>本地开发与验证命令</strong></summary>
 
 在仓库根目录执行 `npm ci` 后，可使用以下命令。
 
@@ -124,3 +174,5 @@ if ($LASTEXITCODE -eq 0) {
 | `npm run build` | 检查 TypeScript 类型并构建前端 |
 
 前端和 README 共用 [SVG 标志](public/mindtrail.svg)。桌面图标由 Tauri CLI 基于同一份 SVG 生成，存放在 `src-tauri/icons`。
+
+</details>
