@@ -197,13 +197,19 @@ fn resolve_local_volume_path(path: &std::path::Path) -> io::Result<ResolvedVolum
     fn bad(message: &'static str) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message) }
     use windows_sys::Win32::System::{WindowsProgramming::DRIVE_FIXED, SystemServices::FILE_PERSISTENT_ACLS};
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+    fn volume_error(_operation: &str) -> io::Error {
+        let error = io::Error::last_os_error();
+        #[cfg(test)]
+        eprintln!("{_operation} failed: {error}");
+        error
+    }
     let raw = validate_path_syntax(path)?;
     let drive = String::from_utf16_lossy(&raw[..2]);
     let root = wide(&format!("{drive}\\"));
     unsafe {
         if GetDriveTypeW(root.as_ptr()) != DRIVE_FIXED { return Err(bad("path is not on a fixed local drive")); }
         let mut volume = [0u16; 64];
-        if GetVolumeNameForVolumeMountPointW(root.as_ptr(), volume.as_mut_ptr(), volume.len() as u32) == 0 { return Err(io::Error::last_os_error()); }
+        if GetVolumeNameForVolumeMountPointW(root.as_ptr(), volume.as_mut_ptr(), volume.len() as u32) == 0 { return Err(volume_error("GetVolumeNameForVolumeMountPointW")); }
         let end = volume.iter().position(|&c| c == 0).ok_or_else(|| bad("invalid volume name"))?;
         let volume_name = String::from_utf16(&volume[..end]).map_err(|_| bad("invalid volume name"))?;
         let volume_device = volume_name.strip_prefix("\\\\?\\").and_then(|s| s.strip_suffix('\\')).ok_or_else(|| bad("invalid volume GUID"))?;
@@ -211,9 +217,9 @@ fn resolve_local_volume_path(path: &std::path::Path) -> io::Result<ResolvedVolum
         let mut drive_target = [0u16; 1024];
         let mut volume_target = [0u16; 1024];
         let drive_len = QueryDosDeviceW(wide(&drive).as_ptr(), drive_target.as_mut_ptr(), drive_target.len() as u32) as usize;
-        if drive_len == 0 { return Err(io::Error::last_os_error()); }
+        if drive_len == 0 { return Err(volume_error("QueryDosDeviceW(drive)")); }
         let volume_len = QueryDosDeviceW(wide(volume_device).as_ptr(), volume_target.as_mut_ptr(), volume_target.len() as u32) as usize;
-        if volume_len == 0 { return Err(io::Error::last_os_error()); }
+        if volume_len == 0 { return Err(volume_error("QueryDosDeviceW(volume)")); }
         fn first(v: &[u16], len: usize) -> io::Result<&[u16]> {
             let data = v.get(..len).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid DOS device result length"))?;
             let end = data.iter().position(|&c| c == 0).filter(|&i| i > 0).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unterminated or empty DOS device target"))?;
@@ -222,7 +228,7 @@ fn resolve_local_volume_path(path: &std::path::Path) -> io::Result<ResolvedVolum
         if first(&drive_target, drive_len)? != first(&volume_target, volume_len)? { return Err(bad("drive mapping does not match volume root")); }
         let mut flags = 0;
         let mut fs = [0u16; 32];
-        if GetVolumeInformationW(volume.as_ptr(), ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut(), &mut flags, fs.as_mut_ptr(), fs.len() as u32) == 0 { return Err(io::Error::last_os_error()); }
+        if GetVolumeInformationW(volume.as_ptr(), ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut(), &mut flags, fs.as_mut_ptr(), fs.len() as u32) == 0 { return Err(volume_error("GetVolumeInformationW")); }
         if first(&fs, fs.len())? != [78, 84, 70, 83] || flags & FILE_PERSISTENT_ACLS == 0 { return Err(bad("volume must be NTFS with persistent ACLs")); }
         let mut result = volume[..end].to_vec();
         result.extend_from_slice(&raw[3..]);
@@ -239,7 +245,7 @@ pub(super) fn validate_local_volume_path(path: &std::path::Path) -> io::Result<s
 mod volume_tests {
     use super::*;
     #[test]
-    fn lexical_rejections_and_workspace_volume() {
+    fn lexical_rejections_and_unicode_paths() {
         for path in [r"relative\x", r"C:x", r"\\server\share\x", r"\\?\C:\x", r"C:\a\..\b", r"C:\a\", r"C:\a:b", r"C:\NUL.txt", r"C:\abc~1", r"C:\a ", r"C:\a//b"] {
             assert_eq!(validate_path_syntax(std::path::Path::new(path)).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{path}");
         }
@@ -248,6 +254,10 @@ mod volume_tests {
         }
         let unicode = std::path::Path::new("C:\\目录\\普通：文件");
         assert_eq!(validate_path_syntax(unicode).unwrap(), { use std::os::windows::ffi::OsStrExt; unicode.as_os_str().encode_wide().collect::<Vec<_>>() });
+    }
+
+    #[test]
+    fn lexical_rejections_and_workspace_volume() {
         let candidate = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("isolated-volume-test");
         let result = validate_local_volume_path(&candidate).unwrap();
         assert!(result.to_string_lossy().starts_with(r"\\?\Volume{"));

@@ -1,6 +1,6 @@
 import { SkillCard } from './SkillCard'
 import { useEffect, useState } from 'react'
-import { agentClients, agentMcpConfig, connectAgent, connectionCheck, connectionStatus, type AgentClient, type AgentConnection, type ConnectionCheck, type ConnectionStatus } from './connection'
+import { agentClients, agentMcpConfig, portableProducerPath, connectAgent, connectionCheck, connectionStatus, type AgentClient, type AgentConnection, type ConnectionCheck, type ConnectionStatus } from './connection'
 
 type ConnectionClient = { status: typeof connectionStatus; check: typeof connectionCheck; connect: typeof connectAgent }
 const defaultClient: ConnectionClient = { status: connectionStatus, check: connectionCheck, connect: connectAgent }
@@ -29,6 +29,7 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
   const [check, setCheck] = useState<ConnectionCheck | null>(null)
   const [target, setTarget] = useState<AgentClient>('codex')
   const [connection, setConnection] = useState<AgentConnection | null>(null)
+  const [oldPath, setOldPath] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState<'check' | 'connect' | null>(null)
   useEffect(() => {
@@ -38,12 +39,19 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
   }, [client])
   let config: string | null = null
   try { if (status?.producer_available && status.producer_path) config = agentMcpConfig(target, status.producer_path) } catch { config = null }
-  const connect = async () => {
+  const connect = async (migrateFrom?: string) => {
+    setOldPath(null)
     setBusy('connect')
     setMessage('')
     setConnection(null)
-    try { setConnection(await client.connect(target)) }
-    catch (error) { setMessage(CONNECT_ERRORS.get(error) ?? '一键连接未完成，请重试。') }
+    try { setConnection(await client.connect(target, migrateFrom)) }
+    catch (error) {
+      if (error && typeof error === 'object' && 'migration_required' in error && typeof error.migration_required === 'string') {
+        setOldPath(error.migration_required)
+        return
+      }
+      setMessage(CONNECT_ERRORS.get(error) ?? '一键连接未完成，请重试。')
+    }
     finally { setBusy(null) }
   }
   const copy = async () => {
@@ -71,6 +79,7 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
         <label className="b-agent-select">
           <span>客户端</span>
           <select value={target} disabled={busy === 'connect'} onChange={event => {
+            setOldPath(null)
             setTarget(event.target.value as AgentClient)
             setConnection(null)
             setMessage('')
@@ -78,21 +87,37 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
             {Object.entries(agentClients).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}
           </select>
         </label>
-        <div className="b-acts">
-          <button className="btn primary" type="button" onClick={connect} disabled={!config || busy !== null}>{busy === 'connect' ? '配置中…' : '连接并打开'}</button>
+        {!oldPath && <div className="b-acts">
+          <button className="btn primary" type="button" onClick={() => connect()} disabled={!config || busy !== null}>{busy === 'connect' ? '配置中…' : '连接并打开'}</button>
           <button className="btn" type="button" onClick={copy} disabled={!config || busy === 'connect'}>复制配置</button>
           <button className="btn" type="button" onClick={runCheck} disabled={busy !== null}>{busy === 'check' ? '检查中…' : '本机自检'}</button>
-        </div>
+        </div>}
+        {oldPath && <div className="b-agent-result b-path-choice" role="group" aria-label="选择 MindTrail 连接路径">
+          <strong>{agentClients[target].name} 已配置其他目录的 MindTrail</strong>
+          <p>原路径 <code>{oldPath}</code></p>
+          <p>新路径 <code>{status?.producer_path && portableProducerPath(status.producer_path)}</code></p>
+          <div className="b-path-options">
+            <button className="btn primary" type="button" aria-describedby="mt-update-path" disabled={busy !== null} onClick={() => connect(oldPath)}>更新路径并打开</button>
+            <span id="mt-update-path">将 MCP 路径切换到当前版本，并尝试打开客户端。</span>
+            <button className="btn" type="button" aria-describedby="mt-keep-path" onClick={() => {
+              setOldPath(null)
+              setMessage('已保留原配置，未启动客户端。')
+            }}>保留原配置</button>
+            <span id="mt-keep-path">继续使用原路径，关闭提示，不启动客户端。</span>
+          </div>
+        </div>}
         {message && <span className="msg" role="status">{message}</span>}
         {connection && <div className="b-agent-result" role="status">
-          <p>{connection.already_configured ? '配置已存在。' : '配置已写入。'}{connection.launch_requested ? '已请求打开客户端。' : '请手动打开客户端。'}</p>
+          <p>{connection.path_updated ? 'MCP 路径已更新到当前版本。' : connection.already_configured ? '配置已存在。' : '配置已写入。'}{connection.launch_requested ? '已请求打开客户端。' : '请手动打开客户端。'}</p>
           <code>{connection.config_path}</code>
           <p>{agentClients[target].check}</p>
         </div>}
         {!status ? <p className="fallback">正在检测连接程序。</p>
           : config ? <details>
             <summary>查看手动配置</summary>
-            <p className="card-sub">将 mindtrail 条目合并到客户端的 MCP 配置。</p>
+            <p className="card-sub">{target === 'deepseek_harness'
+              ? '在 DSH_HOME（默认为 ~/.dsh）下的 cordis.patch.yml 顶层追加此补丁，保留已有配置。'
+              : '将 mindtrail 条目合并到客户端的 MCP 配置。'}</p>
             <pre className="code">{config}</pre>
           </details>
           : <p className="fallback">连接程序未随本版本安装或路径不可用。</p>}

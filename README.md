@@ -56,7 +56,7 @@ npm run dev
 
 从 [GitHub Releases](https://github.com/alaala-daka/MindTrail/releases) 查看 Windows 11 x64 的 Alpha 版本及安装说明。桌面端需要 Microsoft Edge WebView2 Runtime。当前候选安装包未签名，建议在可回退的环境中试用。
 
-1. **连接客户端。** 在「连接 Agent」中选择 Codex、Claude Code、Qoder 或 WorkBuddy，点击「连接并打开」。MindTrail 会写入当前用户的 MCP 配置并尝试启动客户端。
+1. **连接客户端。** 在「连接 Agent」中选择正在使用的客户端，点击「连接并打开」。MindTrail 会写入当前用户的 MCP 配置并尝试启动客户端。若客户端已在运行，请按页面提示重新加载配置或重启。
 2. **确认工具可用。** 在目标项目中打开客户端的 MCP 页面或执行 `/mcp`，确认当前会话能调用 `mindtrail` 的工具。
 3. **发送任务。** 保持桌面端运行，把下面的提示词发给 Agent。打开「真实任务」，确认新任务出现。
 
@@ -94,6 +94,13 @@ npm run dev
 | --- | --- |
 | Codex 桌面端、CLI、IDE 扩展 | `%USERPROFILE%\.codex\config.toml` |
 | Claude Code CLI | `%USERPROFILE%\.claude.json` |
+| DeepSeek Harness | `%USERPROFILE%\.dsh\cordis.patch.yml`，可用 `DSH_HOME` 指定目录。此补丁对共用该目录的配置生效 |
+| Oh My Pi (omp) | `%USERPROFILE%\.omp\agent\mcp.json` |
+| Cursor | `%USERPROFILE%\.cursor\mcp.json` |
+| Gemini CLI | `%USERPROFILE%\.gemini\settings.json` |
+| Google Antigravity IDE | `%USERPROFILE%\.gemini\config\mcp_config.json`，与 Antigravity App 和 CLI 共用。连接后在 Manage MCP Servers 中刷新 |
+| VS Code (GitHub Copilot，默认配置文件) | `%APPDATA%\Code\User\mcp.json` |
+| OpenCode | `%USERPROFILE%\.config\opencode\opencode.json`，已有 `opencode.jsonc` 时沿用该文件 |
 | Qoder IDE | `%APPDATA%\Qoder\SharedClientCache\mcp.json` |
 | Qoder CLI | `%USERPROFILE%\.qoder\settings.json` |
 | Qoder CN IDE / CLI | `%USERPROFILE%\.qoder-cn\mcp.json` / `%USERPROFILE%\.qoder-cn\settings.json` |
