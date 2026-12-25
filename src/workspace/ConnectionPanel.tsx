@@ -92,7 +92,9 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
         {!status ? <p className="fallback">正在检测连接程序。</p>
           : config ? <details>
             <summary>查看手动配置</summary>
-            <p className="card-sub">将 mindtrail 条目合并到客户端的 MCP 配置。</p>
+            <p className="card-sub">{target === 'deepseek_harness'
+              ? '在 DSH_HOME（默认为 ~/.dsh）下的 cordis.patch.yml 顶层追加此补丁，保留已有配置。'
+              : '将 mindtrail 条目合并到客户端的 MCP 配置。'}</p>
             <pre className="code">{config}</pre>
           </details>
           : <p className="fallback">连接程序未随本版本安装或路径不可用。</p>}
