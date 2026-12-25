@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 export type GatewayStatus = { status: 'ready'; store_id: string } | { status: 'unavailable'; message: string }
 export type ConnectionStatus = { gateway: GatewayStatus; producer_path: string | null; producer_available: boolean; data_path: string }
 export type ConnectionCheck = { status: 'passed' | 'failed'; checks: { name: string; status: 'passed' | 'failed'; code: string | null }[] }
-export type AgentConnection = { config_path: string; already_configured: boolean; launch_requested: boolean }
+export type AgentConnection = { config_path: string; already_configured: boolean; path_updated: boolean; launch_requested: boolean }
 
 const cliCheck = '在项目目录开启新会话，然后用 /mcp 查看 mindtrail 工具。'
 const qoderIdeCheck = '在 IDE 设置的 MCP 页面查看 mindtrail。若列表没有更新，请重开 IDE。'
@@ -29,7 +29,7 @@ export type AgentClient = keyof typeof agentClients
 
 export const connectionStatus = () => invoke<ConnectionStatus>('connection_status')
 export const connectionCheck = () => invoke<ConnectionCheck>('connection_check')
-export const connectAgent = (client: AgentClient) => invoke<AgentConnection>('connect_agent', { client })
+export const connectAgent = (client: AgentClient, migrateFrom?: string) => invoke<AgentConnection>('connect_agent', { client, migrateFrom })
 
 function validateProducerPath(path: string) {
   if (!/^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+\\)/u.test(path) || /[\u0000-\u001f\u007f]/u.test(path) || [...path].some(c => { const n=c.codePointAt(0)!; return n>=0xd800 && n<=0xdfff })) throw new Error('invalid_path')
@@ -41,9 +41,13 @@ export function codexMcpConfig(path: string, queue: string): string {
   return `[mcp_servers.mindtrail]\ncommand = ${JSON.stringify(path)}\nargs = ["mcp", "--queue", ${JSON.stringify(queue)}]\n`
 }
 
+export function portableProducerPath(path: string): string {
+  return path.replace(/^\\\\\?\\UNC\\/u, '\\\\').replace(/^\\\\\?\\(?=[A-Za-z]:\\)/u, '')
+}
+
 export function agentMcpConfig(client: AgentClient, path: string): string {
   const target = agentClients[client]
-  const command = path.replace(/^\\\\\?\\UNC\\/u, '\\\\').replace(/^\\\\\?\\(?=[A-Za-z]:\\)/u, '')
+  const command = portableProducerPath(path)
   if (client === 'codex') return codexMcpConfig(command, target.queue)
   validateProducerPath(command)
   const server = { command, args: ['mcp', '--queue', target.queue] }

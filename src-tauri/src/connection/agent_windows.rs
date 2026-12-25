@@ -24,6 +24,7 @@ static CONFIG_WRITE: Mutex<()> = Mutex::new(());
 pub(super) fn connect(
     app: &tauri::AppHandle,
     client: AgentClient,
+    migrate_from: Option<&str>,
 ) -> Result<AgentConnection, AgentError> {
     let producer = distribution::producer_path(app).map_err(|_| AgentError::ProducerUnavailable)?;
     let command = portable_command(producer.to_str().ok_or(AgentError::ProducerUnavailable)?);
@@ -40,25 +41,27 @@ pub(super) fn connect(
         .to_str()
         .ok_or(AgentError::ConfigUnavailable)?
         .to_owned();
-    let already_configured = {
+    let (already_configured, path_updated) = {
         let _guard = CONFIG_WRITE
             .lock()
             .map_err(|_| AgentError::ConfigUnavailable)?;
         let previous = read_config(&path)?;
         let input = std::str::from_utf8(previous.as_deref().unwrap_or_default())
             .map_err(|_| AgentError::InvalidConfig)?;
-        match client.configure(input, &command)? {
+        let (change, updated) = super::migration::plan(client, input, &command, migrate_from)?;
+        match change {
             Some(content) => {
                 write_config(&path, previous.as_deref(), &content)?;
-                false
+                (false, updated)
             }
-            None => true,
+            None => (true, false),
         }
     };
 
     Ok(AgentConnection {
         config_path,
         already_configured,
+        path_updated,
         launch_requested: launch(client, &home, &roaming),
     })
 }
@@ -298,6 +301,38 @@ fn launch_start_menu(app_name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_upgrade_updates_only_the_confirmed_command_on_disk() {
+        let root = env::temp_dir().join(format!("mt-upgrade-{}", getrandom::u64().unwrap()));
+        let path = root.join("config.toml");
+        let old = r"C:\old\producer\mindtrail-producer.exe";
+        let new = r"D:\new\producer\mindtrail-producer.exe";
+        let client = AgentClient::Codex;
+        let source = format!(
+            "# keep
+[mcp_servers.other]
+command = '{old}'
+[mcp_servers.mindtrail]
+command = '{old}' # keep
+args = ['mcp', '--queue', 'codex']
+"
+        );
+        write_config(&path, None, &source).unwrap();
+        let bytes = read_config(&path).unwrap().unwrap();
+        let input = std::str::from_utf8(&bytes).unwrap();
+        let configure = super::super::migration::configure;
+        assert_eq!(configure(client, input, new, None), Err(AgentError::MigrationRequired(old.into())));
+        let output = configure(client, input, new, Some(old)).unwrap().unwrap();
+        write_config(&path, Some(&bytes), &output).unwrap();
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with(source.split("[mcp_servers.mindtrail]").next().unwrap()));
+        assert!(saved.contains(" # keep\nargs"));
+        assert_eq!(client.configure(&saved, new), Ok(None));
+        assert_eq!(write_config(&path, Some(&bytes), &source), Err(AgentError::ConfigChanged));
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn antigravity_writes_only_its_global_mcp_file() {

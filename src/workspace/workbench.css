@@ -323,6 +323,14 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .connection-home .b-agent-select select { min-width: 0; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-inset); color: inherit; font: inherit; }
 .connection-home .b-agent-result { display: grid; gap: 5px; color: var(--text-2); font-size: 12px; }
 .connection-home .b-agent-result code { font-family: var(--mono); overflow-wrap: anywhere; }
+.connection-home .b-path-choice { min-width: 0; gap: 7px; line-height: 1.5; container-type: inline-size; }
+.connection-home .b-path-choice strong { color: var(--text); font-size: 13px; }
+.connection-home .b-path-choice code { user-select: text; }
+.connection-home .b-path-options { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 10px 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+@container (max-width: 300px) {
+  .connection-home .b-path-options { grid-template-columns: 1fr; gap: 4px; }
+  .connection-home .b-path-options span + button { margin-top: 6px; }
+}
 .connection-home .b-conn-left summary { width: fit-content; cursor: pointer; color: var(--text-2); }
 .connection-home .b-conn-left details[open] .code { margin-top: 7px; }
 .connection-home .b-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

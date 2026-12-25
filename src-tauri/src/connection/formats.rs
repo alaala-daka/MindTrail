@@ -52,7 +52,7 @@ pub(super) fn deepseek(input: &str, command: &str, args: [&str; 3]) -> Change {
 
 // Mask JSONC syntax without moving any byte offsets. Only the new member is
 // spliced into the original file, preserving comments, formatting and numbers.
-fn mask_jsonc(input: &str) -> Result<String, AgentError> {
+pub(super) fn mask_jsonc(input: &str) -> Result<String, AgentError> {
     let mut bytes = input.as_bytes().to_vec();
     let mut i = 0;
     let mut comma = None;

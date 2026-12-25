@@ -7,6 +7,8 @@ use crate::{distribution, gateway::desktop::{DesktopState, DesktopStatus}};
 mod agent;
 #[cfg(any(windows, test))]
 mod formats;
+#[cfg(windows)]
+mod migration;
 pub(crate) mod skill;
 #[cfg(windows)]
 mod agent_windows;
@@ -16,16 +18,17 @@ pub(crate) async fn connect_agent(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     client: agent::AgentClient,
+    migrate_from: Option<String>,
 ) -> Result<agent::AgentConnection, agent::AgentError> {
     require_main(window.label()).map_err(|_| agent::AgentError::WrongWindow)?;
     #[cfg(windows)]
     {
-        tauri::async_runtime::spawn_blocking(move || agent_windows::connect(&app, client))
+        tauri::async_runtime::spawn_blocking(move || agent_windows::connect(&app, client, migrate_from.as_deref()))
             .await.map_err(|_| agent::AgentError::ConfigUnavailable)?
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, client);
+        let _ = (app, client, migrate_from);
         Err(agent::AgentError::UnsupportedPlatform)
     }
 }

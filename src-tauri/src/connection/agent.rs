@@ -35,6 +35,8 @@ pub(crate) enum AgentError {
     #[cfg(any(windows, test))]
     ServerConflict,
     #[cfg(windows)]
+    MigrationRequired(String),
+    #[cfg(windows)]
     ConfigChanged,
     #[cfg(windows)]
     ConfigRecovery,
@@ -44,6 +46,7 @@ pub(crate) enum AgentError {
 pub(crate) struct AgentConnection {
     pub(crate) config_path: String,
     pub(crate) already_configured: bool,
+    pub(crate) path_updated: bool,
     pub(crate) launch_requested: bool,
 }
 

@@ -426,26 +426,6 @@ mod tests {
         assert_eq!(tree.read(&loc("src/route.ts")).unwrap().0,"first\nneedle");
 
         #[cfg(windows)]
-        {
-            let outside = root.with_extension("elsewhere");
-            fs::create_dir(&outside).unwrap();
-            fs::write(outside.join("secret.rs"),
-                    "external-sentinel").unwrap();
-            let junction = root.join("linked");
-            let created =
-                std::process::Command::new("cmd").args(["/C", "mklink",
-                                            "/J"]).arg(&junction).arg(&outside).output().unwrap();
-            assert!(created.status.success());
-            assert!(tree.read(&loc("linked/secret.rs")).is_err());
-            assert!(tree.list("linked",&cancel).is_err());
-            assert!(tree.search("external-sentinel","linked",&cancel).is_err());
-            assert_eq!(tree.search("external-sentinel",".",&cancel).unwrap()["matches"],json!([]));
-            assert!(Worktree::confirm(junction.to_str().unwrap()).is_err());
-            fs::remove_dir(junction).unwrap();
-            fs::remove_dir_all(outside).unwrap();
-        }
-
-        #[cfg(windows)]
         assert_eq!(tree.read(&loc("SRC/ROUTE.TS")).unwrap().0,"first\nneedle");
         assert!(!tree.has_location(&Location{end_line:3,..loc("src/route.ts")}));
         assert!(tree.read(&Location{end_line:121,..loc("src/route.ts")}).is_err());
@@ -458,5 +438,36 @@ mod tests {
         assert!(!original.valid());
         fs::remove_dir_all(root).unwrap();
     }
-}
 
+    #[cfg(windows)]
+    #[test]
+    fn rejects_junctions_outside_worktree() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("target")
+            .join(super::super::super::agent_types::opaque_id().unwrap());
+        fs::create_dir_all(&root).unwrap();
+        let tree = Worktree::confirm(root.to_str().unwrap()).unwrap();
+        let (_, cancel) = watch::channel(false);
+        let loc = |path: &str| Location { path: path.into(), start_line: 1, end_line: 2 };
+        let outside = root.with_extension("elsewhere");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("secret.rs"),
+                "external-sentinel").unwrap();
+        let junction = root.join("linked");
+        let created =
+            std::process::Command::new("cmd").args(["/C", "mklink",
+                                        "/J"]).arg(&junction).arg(&outside).output().unwrap();
+        if !created.status.success() {
+            fs::remove_dir_all(&outside).unwrap();
+            fs::remove_dir(&root).unwrap();
+            panic!("mklink /J failed: {created:?}");
+        }
+        assert!(tree.read(&loc("linked/secret.rs")).is_err());
+        assert!(tree.list("linked",&cancel).is_err());
+        assert!(tree.search("external-sentinel","linked",&cancel).is_err());
+        assert_eq!(tree.search("external-sentinel",".",&cancel).unwrap()["matches"],json!([]));
+        assert!(Worktree::confirm(junction.to_str().unwrap()).is_err());
+        fs::remove_dir(junction).unwrap();
+        fs::remove_dir_all(outside).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}
