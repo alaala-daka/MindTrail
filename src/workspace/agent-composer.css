@@ -1,0 +1,51 @@
+.mt-compose { flex: none; min-width: 0; margin-top: 10px; container-type: inline-size; color: var(--text-2); }
+.mt-compose button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  background: transparent; border: 0; border-radius: 5px; padding: 7px;
+  font: inherit; font-size: 13px; color: inherit; cursor: pointer;
+  transition: transform .16s, background-color .18s;
+}
+.mt-compose button:enabled:hover { background-color: var(--bg-hover); color: var(--text); }
+.mt-compose button:enabled:active { transform: scale(.96); }
+.mt-compose button:disabled { opacity: .36; cursor: default; }
+.mt-compose svg { width: 17px; height: 17px; flex: none; transition: transform .24s; }
+.mt-prompts, .mt-tools, .mt-hint { display: flex; align-items: center; gap: 6px; }
+.mt-prompts { flex-wrap: wrap; margin-bottom: 10px; }
+.mt-prompts button { font-size: 12px; padding: 4px 9px; border: 1px solid var(--border-strong); }
+.mt-prompts button:hover { transform: translateY(-2px); }
+.mt-target { font-size: 13px; overflow-wrap: anywhere; max-height: 60px; overflow: auto; }
+.mt-box {
+  position: relative; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--bg-raised); transition: border-color .2s;
+}
+.mt-box:focus-within { border-color: #82888a; }
+.mt-box textarea { display: block; box-sizing: border-box; width: 100%; max-height: 28vh; resize: none; padding: 12px; border: 0; border-radius: 7px 7px 0 0; outline: none; background: transparent; color: var(--text); font: inherit; line-height: 24px; }
+.mt-box textarea:focus-visible { outline: none; }
+.mt-box textarea::placeholder { color: var(--text-3); }
+.mt-tools { padding: 7px; border-top: 1px solid var(--border); gap: 1px; }
+.mt-tools button { white-space: nowrap; flex: none; padding: 6px; font-size: 12px; }
+.mt-tools .mt-add,.mt-tools .mt-send { width: 32px; height: 32px; }
+.mt-tools .mt-add { border: 1px solid var(--border-strong); background: var(--bg-raised); }
+.mt-add:hover svg,.mt-add[aria-expanded=true] svg { transform: rotate(90deg); }
+.mt-tools .mt-model { flex: 0 1 auto; min-width: 0; max-width: 42%; margin-left: auto; }
+.mt-model span { overflow: hidden; text-overflow: ellipsis; }
+.mt-tools .mt-send { color: var(--accent-on); background: var(--accent-fill); }
+.mt-tools .mt-send:enabled:hover { color: var(--accent-on); background: var(--accent-fill-hover); }
+.mt-send:enabled:hover svg { transform: translateY(-2px); }
+.mt-hint { margin: 9px 4px 0; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+.mt-options { position: absolute; z-index: 4; bottom: 54px; left: 9px; width: min(320px,92%); max-height: min(24vh,210px); overflow: auto; background: var(--bg-raised); padding: 6px; border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 4px 15px #0002; }
+.mt-options button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere; }
+@container (max-width: 390px) {
+  .mt-tools { gap: 0; padding: 7px; }
+  .mt-tools button { padding: 5px; }
+  .mt-tools button[aria-expanded]:not(.mt-add) svg:first-child,.mt-hint span:first-child { display: none; }
+  .mt-prompts button { padding: 4px 6px; }
+}
+@media (max-height: 560px) {
+  .mt-prompts { display: none; }
+  .mt-box textarea { padding-block: 6px; max-height: 18vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mt-compose button,.mt-compose svg,.mt-box { transition: none; }
+  .mt-compose button:enabled,.mt-compose button:enabled svg { transform: none; }
+}

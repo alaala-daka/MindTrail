@@ -4,3 +4,10 @@ dist/
 src-tauri/target/
 .tools/
 *.tsbuildinfo
+
+# Chat input demos
+/demos/MindTrail-Composer.html
+/demos/MindTrail-Composer-Styles.html
+
+# Local promotional media and production scripts
+/promo/

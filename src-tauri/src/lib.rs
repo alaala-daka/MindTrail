@@ -67,7 +67,8 @@ fn app_builder_with_state(
             semantic::commands::read_event_source,
             connection::connection_status,
             connection::connection_check,
-            connection::connect_agent
+            connection::connect_agent,
+            connection::skill::mindtrail_skill
         ])
 }
 

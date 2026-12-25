@@ -307,8 +307,18 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .connection-home .b-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 
 /* 连接 Agent */
-.connection-home .b-conn-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 14px; margin-top: 12px; }
-.connection-home .b-conn-left, .connection-home .b-conn-right { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+.connection-home .b-conn-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 14px; }
+.connection-home .b-conn-grid > .card { gap: 10px; max-height: max(320px, 50vh); overflow: auto; }
+.connection-home .b-conn-left { display: flex; flex-direction: column; gap: 10px; }
+.connection-home .b-conn-left details[open] summary { margin-bottom: 8px; }
+.connection-home .b-conn-left .kv { margin-bottom: 10px; }
+.connection-home .skill-card .code { padding: 7px 10px; color: var(--text-2); }
+.connection-home .skill-card .b-acts:empty { display: none; }
+.connection-home .skill-card [role=alert] { color: var(--err); font-size: 12px; }
+.connection-home .skill-reminder { background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; margin-top: auto; font-size: 12px; line-height: 1.6; color: var(--accent); }
+.connection-home .skill-reminder button { background: transparent; color: var(--accent); border: 0; white-space: nowrap; font: inherit; padding: 0; }
+.connection-home .skill-reminder button:hover { text-decoration: underline; }
+.connection-home .skill-reminder p { margin-top: 5px; user-select: text; color: #415548; }
 .connection-home .b-agent-select { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
 .connection-home .b-agent-select select { min-width: 0; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-inset); color: inherit; font: inherit; }
 .connection-home .b-agent-result { display: grid; gap: 5px; color: var(--text-2); font-size: 12px; }
@@ -334,7 +344,7 @@ button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
   .connection-home .b-thead { display: none; }
   .connection-home .b-tr { grid-template-columns: 20px minmax(0, 1fr) 88px 18px; }
   .connection-home .b-tr > :nth-child(3), .connection-home .b-tr > :nth-child(5) { display: none; }
-  .connection-home .b-table, .connection-home .b-conn-left, .connection-home .b-conn-right { overflow: visible; }
+  .connection-home .b-table, .connection-home .b-conn-grid > .card { overflow: visible; max-height: none; }
 }
 @media (prefers-reduced-motion: reduce) { .connection-home button { transition: none; } }
 .canvas-heading{z-index:2;pointer-events:none}.react-flow{width:100%;height:100%}.react-flow__handle{opacity:0;pointer-events:none}.graph-card{width:220px;height:74px;text-align:left;padding:10px 14px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg-raised);display:flex;flex-direction:column;gap:8px}.graph-card.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-mid)}.graph-card strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.graph-kind{font-size:11px;color:var(--kind-task)}.graph-card.capability .graph-kind{color:var(--kind-capability)}.graph-card.api .graph-kind{color:var(--kind-api)}.graph-card.file .graph-kind{color:var(--kind-file)}.graph-card.group .graph-kind{color:var(--kind-group)}.graph-kind em{font-style:normal;margin-left:8px;color:var(--text-2)}.graph-kind em.active{color:var(--run)}.graph-kind em.done{color:var(--ok)}.fit-button{position:absolute;z-index:3;right:16px;bottom:16px;background:var(--bg-inset);border:1px solid var(--border-strong);border-radius:5px;padding:7px 10px}

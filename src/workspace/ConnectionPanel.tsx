@@ -1,3 +1,4 @@
+import { SkillCard } from './SkillCard'
 import { useEffect, useState } from 'react'
 import { agentClients, agentMcpConfig, connectAgent, connectionCheck, connectionStatus, type AgentClient, type AgentConnection, type ConnectionCheck, type ConnectionStatus } from './connection'
 
@@ -54,18 +55,18 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
     try { setCheck(await client.check()) } catch { setCheck(null); setMessage('本机自检无法完成。') } finally { setBusy(null) }
   }
   const gatewayReady = status?.gateway.status === 'ready'
-  return <section className="card" aria-label="连接帮助">
-    <div className="card-h">
-      <div>
-        <span className="eyebrow">MCP</span>
-        <h2>连接 Agent</h2>
+  return <div className="b-conn-grid">
+    <section className="card" aria-label="连接帮助">
+      <div className="card-h">
+        <div>
+          <span className="eyebrow">MCP</span>
+          <h2>连接 Agent</h2>
+        </div>
+        <span className={`pill ${!status ? '' : gatewayReady ? 'ok' : 'err'}`}>
+          <i className={`dot ${!status ? '' : gatewayReady ? 'done' : 'err'}`} aria-hidden="true" />
+          {!status ? '网关检测中' : status.gateway.status === 'ready' ? '本地网关可用' : `本地网关不可用（${status.gateway.message}）`}
+        </span>
       </div>
-      <span className={`pill ${!status ? '' : gatewayReady ? 'ok' : 'err'}`}>
-        <i className={`dot ${!status ? '' : gatewayReady ? 'done' : 'err'}`} aria-hidden="true" />
-        {!status ? '网关检测中' : status.gateway.status === 'ready' ? '本地网关可用' : `本地网关不可用（${status.gateway.message}）`}
-      </span>
-    </div>
-    <div className="b-conn-grid">
       <div className="b-conn-left">
         <label className="b-agent-select">
           <span>客户端</span>
@@ -95,8 +96,7 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
             <pre className="code">{config}</pre>
           </details>
           : <p className="fallback">连接程序未随本版本安装或路径不可用。</p>}
-      </div>
-      <div className="b-conn-right">
+
         {check ? <div className="checks">
           <div className="checks-h"><strong>{check.status === 'passed' ? '本机自检通过。' : '本机自检未通过。'}</strong><span>仅检查本地状态，并未证明 Agent 或 AI 已接入。</span></div>
           {check.checks.map(item => <div className="check-row" key={item.name}>
@@ -104,23 +104,27 @@ export function ConnectionPanel({ client = defaultClient }: { client?: Connectio
             <span>{item.name === 'producer' ? '连接程序' : '本地网关'}</span>
           </div>)}
         </div> : <p className="muted">尚未运行本机自检。点击「本机自检」检查本地网关与连接程序。</p>}
-        <dl className="kv">
-          <div><dt>数据位置</dt><dd>{status ? status.data_path : '正在检测本机路径。'}</dd></div>
-          <div><dt>连接程序</dt><dd>{status ? status.producer_path ?? '不可用' : '正在检测本机路径。'}</dd></div>
-        </dl>
-        <div>
-          <span className="eyebrow">上报说明</span>
-          <p className="card-sub">请让 Agent 开始任务后上报项目根目录，并按实际进度调用工具。</p>
-          <div className="chips">
-            {REPORT_EVENTS.map(item => <span className={`chip${item.key ? ' key' : ''}`} key={item.name}>{item.name}</span>)}
+        <details>
+          <summary>本地路径与上报说明</summary>
+          <dl className="kv">
+            <div><dt>数据位置</dt><dd>{status ? status.data_path : '正在检测本机路径。'}</dd></div>
+            <div><dt>连接程序</dt><dd>{status ? status.producer_path ?? '不可用' : '正在检测本机路径。'}</dd></div>
+          </dl>
+          <div>
+            <span className="eyebrow">上报说明</span>
+            <p className="card-sub">请让 Agent 开始任务后上报项目根目录，并按实际进度调用工具。</p>
+            <div className="chips">
+              {REPORT_EVENTS.map(item => <span className={`chip${item.key ? ' key' : ''}`} key={item.name}>{item.name}</span>)}
+            </div>
+            <div className="legend">
+              <span className="pill run">queued 已排队</span>
+              <span className="pill ok">committed 已提交</span>
+              <span className="card-sub">任务结束仍需明确上报。上报内容由 Agent 提供。</span>
+            </div>
           </div>
-          <div className="legend">
-            <span className="pill run">queued 已排队</span>
-            <span className="pill ok">committed 已提交</span>
-            <span className="card-sub">任务结束仍需明确上报。上报内容由 Agent 提供。</span>
-          </div>
-        </div>
+        </details>
       </div>
-    </div>
-  </section>
+    </section>
+    <SkillCard key={target} target={target} />
+  </div>
 }
