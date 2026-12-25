@@ -5,6 +5,8 @@ use tauri::Manager;
 use crate::{distribution, gateway::desktop::{DesktopState, DesktopStatus}};
 
 mod agent;
+#[cfg(any(windows, test))]
+mod formats;
 pub(crate) mod skill;
 #[cfg(windows)]
 mod agent_windows;

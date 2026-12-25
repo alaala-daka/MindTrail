@@ -71,6 +71,25 @@ fn config_path(client: AgentClient, home: &Path, roaming: &Path) -> Result<PathB
         AgentClient::ClaudeCode => {
             configured_directory("CLAUDE_CONFIG_DIR", || home.to_path_buf()).join(".claude.json")
         }
+        AgentClient::DeepseekHarness => configured_directory("DSH_HOME", || home.join(".dsh"))
+            .join("cordis.patch.yml"),
+        AgentClient::Omp => configured_directory("OMP_CODING_AGENT_DIR", || home.join(".omp/agent"))
+            .join("mcp.json"),
+        AgentClient::Cursor => home.join(".cursor/mcp.json"),
+        AgentClient::GeminiCli => home.join(".gemini/settings.json"),
+        AgentClient::Antigravity => home.join(".gemini/config/mcp_config.json"),
+        AgentClient::VsCode => roaming.join("Code/User/mcp.json"),
+        AgentClient::Opencode => {
+            let dir = configured_directory("XDG_CONFIG_HOME", || home.join(".config")).join("opencode");
+            let json = dir.join("opencode.json");
+            let jsonc = dir.join("opencode.jsonc");
+            match (json.try_exists(), jsonc.try_exists()) {
+                (Ok(true), Ok(true)) => return Err(AgentError::ServerConflict),
+                (Ok(false), Ok(true)) => jsonc,
+                (Ok(_), Ok(false)) => json,
+                _ => return Err(AgentError::ConfigUnavailable),
+            }
+        }
         AgentClient::QoderIde => roaming.join("Qoder/SharedClientCache/mcp.json"),
         AgentClient::QoderCli => home.join(".qoder/settings.json"),
         AgentClient::QoderCnIde => home.join(".qoder-cn/mcp.json"),
@@ -194,6 +213,15 @@ fn launch(client: AgentClient, home: &Path, roaming: &Path) -> bool {
     match client {
         AgentClient::Codex => launch_start_menu("Codex") || launch_cli("codex", home, roaming),
         AgentClient::ClaudeCode => launch_cli("claude", home, roaming),
+        AgentClient::DeepseekHarness => launch_start_menu("DeepSeek Harness") || launch_cli("dsh", home, roaming),
+        AgentClient::Omp => launch_cli("omp", home, roaming),
+        AgentClient::Cursor => launch_start_menu("Cursor") || launch_cli("cursor", home, roaming),
+        AgentClient::GeminiCli => launch_cli("gemini", home, roaming),
+        AgentClient::Antigravity => launch_start_menu("Antigravity IDE")
+            || launch_start_menu("Google Antigravity IDE")
+            || launch_cli("antigravity-ide", home, roaming),
+        AgentClient::VsCode => launch_start_menu("Visual Studio Code") || launch_cli("code", home, roaming),
+        AgentClient::Opencode => launch_start_menu("OpenCode") || launch_cli("opencode", home, roaming),
         AgentClient::QoderIde => launch_start_menu("Qoder"),
         AgentClient::QoderCli => launch_cli("qoder", home, roaming),
         AgentClient::QoderCnIde => launch_start_menu("Qoder CN"),
@@ -264,5 +292,52 @@ fn launch_start_menu(app_name: &str) -> bool {
                 return false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_writes_only_its_global_mcp_file() {
+        let home = env::temp_dir().join(format!("mt-antigravity-{}", getrandom::u64().unwrap()));
+        let gemini = config_path(AgentClient::GeminiCli, &home, &home).unwrap();
+        let client = AgentClient::Antigravity;
+        let path = config_path(client, &home, &home).unwrap();
+        assert_eq!(path, home.join(".gemini/config/mcp_config.json"));
+        fs::create_dir_all(gemini.parent().unwrap()).unwrap();
+        fs::write(&gemini, r#"{"theme":"dark"}"#).unwrap();
+        let command = r"C:\Program Files\MindTrail\producer.exe";
+        let config = client.configure("", command).unwrap().unwrap();
+        write_config(&path, None, &config).unwrap();
+        let saved = fs::read_to_string(path).unwrap();
+        assert_eq!(client.configure(&saved, command), Ok(None));
+        assert_eq!(fs::read_to_string(gemini).unwrap(), r#"{"theme":"dark"}"#);
+        let other = r#"{"mcpServers":{"mindtrail":{"serverUrl":"https://example.org"}}}"#;
+        assert_eq!(client.configure(other, command), Err(AgentError::ServerConflict));
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn new_clients_write_once_and_preserve_concurrent_edits() {
+        let root = env::temp_dir().join(format!("mindtrail-mcp-{}", getrandom::u64().unwrap()));
+        fs::create_dir(&root).unwrap();
+        let command = r"C:\Program Files\MindTrail\producer\mindtrail-producer.exe";
+        for client in [
+            AgentClient::DeepseekHarness, AgentClient::Omp, AgentClient::Cursor,
+            AgentClient::GeminiCli, AgentClient::Antigravity, AgentClient::VsCode, AgentClient::Opencode,
+        ] {
+            let path = root.join(client.queue()).join("config");
+            let content = client.configure("", command).unwrap().unwrap();
+            write_config(&path, None, &content).unwrap();
+            let bytes = read_config(&path).unwrap().unwrap();
+            assert_eq!(client.configure(std::str::from_utf8(&bytes).unwrap(), command), Ok(None));
+            assert_eq!(write_config(&path, None, "stale"), Err(AgentError::ConfigChanged));
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            write_config(&path, Some(&bytes), &format!("{content}\n")).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap(), format!("{content}\n"));
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

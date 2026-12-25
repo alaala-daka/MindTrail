@@ -5,6 +5,13 @@ use serde::{Deserialize, Serialize};
 pub(crate) enum AgentClient {
     Codex,
     ClaudeCode,
+    DeepseekHarness,
+    Omp,
+    Cursor,
+    GeminiCli,
+    Antigravity,
+    VsCode,
+    Opencode,
     QoderIde,
     QoderCli,
     QoderCnIde,
@@ -53,6 +60,13 @@ mod config {
             match self {
                 Self::Codex => "codex",
                 Self::ClaudeCode => "claude_code",
+                Self::DeepseekHarness => "deepseek_harness",
+                Self::Omp => "omp",
+                Self::Cursor => "cursor",
+                Self::GeminiCli => "gemini_cli",
+                Self::Antigravity => "antigravity",
+                Self::VsCode => "vs_code",
+                Self::Opencode => "opencode",
                 Self::QoderIde => "qoder_ide",
                 Self::QoderCli => "qoder_cli",
                 Self::QoderCnIde => "qoder_cn_ide",
@@ -74,6 +88,9 @@ mod config {
             let args = ["mcp", "--queue", self.queue()];
             let change = match self {
                 Self::Codex => configure_toml(input, command, args),
+                Self::DeepseekHarness => super::super::formats::deepseek(input, command, args),
+                Self::VsCode | Self::Opencode | Self::Cursor | Self::Omp | Self::GeminiCli | Self::Antigravity =>
+                    super::super::formats::json_client(self, input, command, args),
                 Self::ClaudeCode | Self::Workbuddy | Self::WorkbuddyCodeCli => {
                     configure_json(input, command, args, true)
                 }
@@ -222,6 +239,10 @@ mod config {
             let mut queues = std::collections::HashSet::new();
             for client in [
                 AgentClient::ClaudeCode,
+                AgentClient::Omp,
+                AgentClient::Cursor,
+                AgentClient::GeminiCli,
+                AgentClient::Antigravity,
                 AgentClient::QoderIde,
                 AgentClient::QoderCli,
                 AgentClient::QoderCnIde,
