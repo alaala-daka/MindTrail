@@ -20,13 +20,11 @@ https://github.com/user-attachments/assets/b3f926dd-3b38-422c-b937-77271d68144d
   <a href="https://github.com/alaala-daka/MindTrail/raw/refs/heads/master/assets/readme/MindTrail-Wide-Natural.mp4">下载原画视频（1440p · 47 秒）</a>
 </p>
 
-<p align="center">
-  <a href="assets/readme/MindTrail-Tutorial-Wide.mp4"><img src="assets/readme/tutorial-cover.jpg" width="100%" alt="观看 MindTrail 使用教程，从零接入 Codex（73 秒）"></a>
-</p>
+https://github.com/user-attachments/assets/95a8475d-3847-432f-9d58-18f80efa66cb
 
 <p align="center">
-  <a href="assets/readme/MindTrail-Tutorial-Wide.mp4"><strong>观看使用教程（73 秒）</strong></a> &nbsp;·&nbsp;
-  配置 Skill、连接 MCP、设置模型密钥并启用后台检查
+  配置 Skill、连接 MCP、设置模型密钥并启用后台检查 &nbsp;·&nbsp;
+  <a href="https://github.com/alaala-daka/MindTrail/raw/refs/heads/master/assets/readme/MindTrail-Tutorial-Wide.mp4">下载使用教程（900p · 73 秒）</a>
 </p>
 
 ## MindTrail 想解决的问题
