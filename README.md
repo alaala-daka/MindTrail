@@ -20,6 +20,15 @@ https://github.com/user-attachments/assets/b3f926dd-3b38-422c-b937-77271d68144d
   <a href="https://github.com/alaala-daka/MindTrail/raw/refs/heads/master/assets/readme/MindTrail-Wide-Natural.mp4">下载原画视频（1440p · 47 秒）</a>
 </p>
 
+<p align="center">
+  <a href="assets/readme/MindTrail-Tutorial-Wide.mp4"><img src="assets/readme/tutorial-cover.jpg" width="100%" alt="观看 MindTrail 使用教程，从零接入 Codex（73 秒）"></a>
+</p>
+
+<p align="center">
+  <a href="assets/readme/MindTrail-Tutorial-Wide.mp4"><strong>观看使用教程（73 秒）</strong></a> &nbsp;·&nbsp;
+  配置 Skill、连接 MCP、设置模型密钥并启用后台检查
+</p>
+
 ## MindTrail 想解决的问题
 
 让 Agent 给个人站加上文章搜索，几分钟后你就能搜到文章。可当一篇未发布的草稿出现在结果里，你该从哪个文件查起？
